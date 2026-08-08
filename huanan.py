@@ -4,83 +4,33 @@ import datetime as _dt
 import os
 import re
 import threading
+import time as _time
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from huanan_protocol import (
+    ACTION_TO_BS,
+    EVENT_NAMES,
+    ORDER_TYPE_TO_OT,
+    PAY_TYPE_TO_VALUE,
+    PRICE_TYPE_TO_PT,
+    TIME_IN_FORCE_TO_COND,
+    TRADE_TYPE_TO_TT,
+    broker_quantity_unit,
+    enum_value,
+    normalize_order_action_record,
+    normalize_order_query_record,
+    parse_response_records,
+    response_cookie,
+    split_response,
+)
 
 
 class HuananError(RuntimeError):
     def __init__(self, message: str, status_code: int = 500):
         super().__init__(message)
         self.status_code = status_code
-
-
-EVENT_NAMES = {
-    1: "connection",
-    100: "report",
-    101: "order_response",
-    102: "trade_query",
-    103: "account_query",
-}
-
-CONNECTION_TYPES = {
-    1: "stock",
-    2: "futures",
-    3: "overseas",
-}
-
-ACTION_TO_BS = {
-    "BUY": 1,
-    "B": 1,
-    "買": 1,
-    "買進": 1,
-    "SELL": 2,
-    "S": 2,
-    "賣": 2,
-    "賣出": 2,
-}
-
-PRICE_TYPE_TO_PT = {
-    "LMT": 0,
-    "LIMIT": 0,
-    "限價": 0,
-    "MKT": 1,
-    "MARKET": 1,
-    "市價": 1,
-}
-
-TIME_IN_FORCE_TO_COND = {
-    "ROD": "0",
-    "FOK": "1",
-    "IOC": "2",
-    0: "0",
-    1: "1",
-    2: "2",
-}
-
-ORDER_TYPE_TO_PAY_TYPE = {
-    "CASH": 0,
-    "現股": 0,
-}
-
-TRADE_TYPE_TO_TT = {
-    "REGULAR": 0,
-    "NORMAL": 0,
-    "一般": 0,
-}
-
-ORDER_KIND_TO_OT = {
-    "REGULAR": 0,
-    "NORMAL": 0,
-    "一般": 0,
-}
-
-DEFAULT_PROG_IDS = (
-    "{CA21A016-FA04-41C5-AD06-536BF37D85AE}",
-    "apiHNS.TradeApp",
-    "DJTRADEOBJLibHNS.TradeApp",
-    "DJTRADEOBJHNS.TradeApp",
-    "DJTRADEOBJ.TradeApp",
-)
 
 
 def _today_trade_date() -> int:
@@ -103,75 +53,11 @@ def _as_str(value: Any, default: str = "") -> str:
     return str(value)
 
 
-def _enum(value: Any, mapping: dict[Any, Any], default: Any, field_name: str) -> Any:
-    if value is None or value == "":
-        return default
-    if value in mapping:
-        return mapping[value]
-    if isinstance(value, str):
-        key = value.strip().upper()
-        if key in mapping:
-            return mapping[key]
-    return value
-
-
 def _first_present(data: dict[str, Any], names: tuple[str, ...], default: Any = None) -> Any:
     for name in names:
         if name in data and data[name] is not None:
             return data[name]
     return default
-
-
-def _normalize_record_keys(record: dict[str, Any]) -> dict[str, Any]:
-    out = dict(record)
-    lower = {str(k).lower(): v for k, v in record.items()}
-    for canonical, aliases in {
-        "OID": ("oid",),
-        "OrderNo": ("orderno", "order_no"),
-        "TradeDate": ("tradedate", "trade_date"),
-        "StockID": ("stockid", "symbol"),
-        "QCurrent": ("qcurrent", "current_qty"),
-        "QMatch": ("qmatch", "matched_qty"),
-    }.items():
-        for alias in aliases:
-            if alias in lower and canonical not in out:
-                out[canonical] = lower[alias]
-    return out
-
-
-def parse_response_records(response: str) -> list[dict[str, str]]:
-    """Best-effort parser for Huanan's XML-like/piped callback payloads."""
-    if not response:
-        return []
-
-    records: list[dict[str, str]] = []
-    for content in re.findall(r"<([^<>]+)>", response):
-        content = content.strip()
-        if not content or content.startswith("/"):
-            continue
-
-        record: dict[str, str] = {}
-
-        for key, value in re.findall(r"([\w\u4e00-\u9fff]+)\s*=\s*'([^']*)'", content):
-            record[key] = value
-
-        for key, value in re.findall(r"([\w\u4e00-\u9fff]+)\s*=\s*\"([^\"]*)\"", content):
-            record[key] = value
-
-        for key, value in re.findall(r"([\w\u4e00-\u9fff]+)=([^|,\s>\"']+)", content):
-            record[key] = value
-
-        if record:
-            records.append(record)
-
-    return records
-
-
-class TradeAppEvents:
-    def OnDataResponse(self, nEventID: int, sResponseData: str) -> None:  # noqa: N802 - COM event name
-        router = getattr(self, "_router", None)
-        if router is not None:
-            router.handle_data_response(nEventID, sResponseData)
 
 
 @dataclass
@@ -182,8 +68,8 @@ class HuananRouter:
     port: int = 6666
     trade_das: str = "smarttradeAPI.entrust.com.tw/tradedas"
     password_type: str = "0"
-    prog_id: str = ""
     auto_connect: bool = True
+    log_callbacks: bool = True
     trade_date: int = field(default_factory=_today_trade_date)
 
     trade_app: Any = field(default=None, init=False)
@@ -199,8 +85,11 @@ class HuananRouter:
     selected_account: str = field(default="", init=False)
     orders: dict[str, dict[str, Any]] = field(default_factory=dict, init=False)
     last_events: list[dict[str, Any]] = field(default_factory=list, init=False)
+    responses_by_cookie: dict[str, dict[str, Any]] = field(default_factory=dict, init=False)
+    _pending_requests: dict[str, dict[str, str]] = field(default_factory=dict, init=False)
     _order_seq: int = field(default=0, init=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False)
+    prog_id: str = field(default="", init=False)
 
     @classmethod
     def from_env(cls) -> "HuananRouter":
@@ -215,8 +104,8 @@ class HuananRouter:
             port=int(os.getenv("HUANAN_PORT", "6666")),
             trade_das=os.getenv("HUANAN_TRADE_DAS", "smarttradeAPI.entrust.com.tw/tradedas"),
             password_type=os.getenv("HUANAN_PASSWORD_TYPE", "0"),
-            prog_id=os.getenv("HUANAN_PROG_ID", ""),
             auto_connect=os.getenv("HUANAN_AUTO_CONNECT", "1").strip().lower() not in {"0", "false", "no"},
+            log_callbacks=os.getenv("HUANAN_LOG_CALLBACKS", "1").strip().lower() not in {"0", "false", "no"},
         )
 
     def startup(self) -> None:
@@ -228,38 +117,34 @@ class HuananRouter:
             self.connect()
 
     def _ensure_windows_com(self) -> None:
-        try:
-            import pythoncom  # type: ignore
-        except ImportError as exc:
-            raise HuananError("pywin32 is required; install it with `pip install pywin32`") from exc
+        import sys
 
-        pythoncom.CoInitialize()
+        if sys.maxsize > 2**32:
+            raise HuananError("Huanan's COM API requires the 32-bit Python environment created by setup.ps1")
         self.com_initialized = True
 
     def _create_trade_app(self) -> None:
+        runtime_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".runtime")
+        bridge_host = os.path.join(runtime_dir, "HuananPowerShellHost.exe")
+        bridge_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bridge", "HuananBridgeHost.ps1")
+        interop_path = os.path.join(runtime_dir, "Interop.DJTRADEOBJLibHNS.dll")
         try:
-            import win32com.client  # type: ignore
+            from dotnet_bridge import PowerShellTradeApp
         except ImportError as exc:
-            raise HuananError("pywin32 is required; install it with `pip install pywin32`") from exc
-
-        candidates = (self.prog_id,) if self.prog_id else DEFAULT_PROG_IDS
-        errors: list[str] = []
-        for prog_id in candidates:
-            if not prog_id:
-                continue
-            try:
-                self.trade_app = win32com.client.DispatchWithEvents(prog_id, TradeAppEvents)
-                self.trade_app._router = self
-                self.prog_id = prog_id
-                return
-            except Exception as exc:  # COM registration errors vary by environment.
-                errors.append(f"{prog_id}: {exc}")
-
-        raise HuananError(
-            "could not create Huanan COM TradeApp. Set HUANAN_PROG_ID if your installation uses a different ProgID. "
-            + "Tried: "
-            + "; ".join(errors)
-        )
+            raise HuananError("could not import the Hua Nan bridge client") from exc
+        try:
+            self.trade_app = PowerShellTradeApp(
+                bridge_host,
+                bridge_script,
+                interop_path,
+                self.trade_das,
+                self.person_id,
+                self.password,
+                self.password_type,
+            )
+            self.prog_id = "DJTRADEOBJLibHNS.TradeApp.1 (32-bit PowerShell bridge)"
+        except Exception as exc:
+            raise HuananError(f"could not create the Huanan .NET COM bridge: {exc}") from exc
 
     def _call_with_optional_outs(self, method_name: str, *args: Any, out_defaults: tuple[Any, ...] = ()) -> Any:
         method = getattr(self.trade_app, method_name)
@@ -307,6 +192,14 @@ class HuananRouter:
         if ret == 0:
             raise HuananError("Huanan Connect failed")
         self.connected = True
+        deadline = _time.monotonic() + 60.0
+        while not self.stock_connected and _time.monotonic() < deadline:
+            self.pump_messages()
+            _time.sleep(0.05)
+        if not self.stock_connected:
+            raise HuananError(
+                "Huanan stock connection timed out; close another TradeObjTest/eZhifa API session and try again"
+            )
 
     def shutdown(self) -> None:
         if self.trade_app is not None:
@@ -324,20 +217,18 @@ class HuananRouter:
                 self.trade_app.Fini()
             except Exception:
                 pass
-        if self.com_initialized:
             try:
-                import pythoncom  # type: ignore
-
-                pythoncom.CoUninitialize()
+                self.trade_app.Dispose()
             except Exception:
                 pass
+        if self.com_initialized:
+            self.com_initialized = False
 
     def pump_messages(self) -> None:
-        if not self.com_initialized:
+        if not self.com_initialized or self.trade_app is None:
             return
-        import pythoncom  # type: ignore
-
-        pythoncom.PumpWaitingMessages()
+        for event in self.trade_app.DrainEvents():
+            self.handle_data_response(int(event.EventID), str(event.ResponseData))
 
     def _load_accounts(self) -> None:
         self.accounts.clear()
@@ -388,14 +279,24 @@ class HuananRouter:
             raise HuananError("login succeeded but no Huanan accounts were returned")
 
         if self.account_id:
-            for account in self.accounts:
-                if account["account_id"] == self.account_id:
-                    self.selected_account = account["account_id"]
-                    if account["type"] == 1:
-                        self.selected_stock_account = account["account_id"]
-                    break
-            else:
+            matches = [account for account in self.accounts if account["account_id"] == self.account_id]
+            if not matches:
+                configured_digits = re.sub(r"\D", "", self.account_id)
+                if configured_digits:
+                    matches = [
+                        account
+                        for account in self.accounts
+                        if re.sub(r"\D", "", account["account_id"]).endswith(configured_digits)
+                    ]
+            if len(matches) == 1:
+                account = matches[0]
+                self.selected_account = account["account_id"]
+                if account["type"] == 1:
+                    self.selected_stock_account = account["account_id"]
+            elif not matches:
                 raise HuananError(f"HUANAN_ACCOUNT was not found in login account list: {self.account_id}")
+            else:
+                raise HuananError("HUANAN_ACCOUNT matched more than one login account; use the full broker account ID")
 
         stock_accounts = [account for account in self.accounts if account["type"] == 1]
         if not self.selected_stock_account and stock_accounts:
@@ -423,18 +324,23 @@ class HuananRouter:
             "selected_account": self.selected_account,
             "trade_date": self.trade_date,
             "prog_id": self.prog_id,
-            "accounts": self.accounts,
+            "accounts": [
+                {"account_id": account["account_id"], "type": account["type"]}
+                for account in self.accounts
+            ],
             "orders_count": len(self.orders),
             "last_events": self.last_events[-10:],
         }
 
     def handle_data_response(self, event_id: int, response_data: str) -> None:
+        metadata, records = split_response(response_data)
         event = {
             "event_id": event_id,
             "event": EVENT_NAMES.get(event_id, "unknown"),
             "response": response_data,
-            "records": parse_response_records(response_data),
-            "time": _dt.datetime.now().isoformat(timespec="seconds"),
+            "metadata": metadata,
+            "records": records,
+            "time": _dt.datetime.now().isoformat(timespec="milliseconds"),
         }
 
         with self._lock:
@@ -444,9 +350,17 @@ class HuananRouter:
             if event_id == 1:
                 self._update_connection_state(response_data)
             else:
-                self._merge_order_records(event["records"])
+                cookie = metadata.get("cookie", "")
+                pending = self._pending_requests.pop(cookie, {}) if cookie else {}
+                if cookie:
+                    self.responses_by_cookie[cookie] = event
+                    if len(self.responses_by_cookie) > 500:
+                        oldest = next(iter(self.responses_by_cookie))
+                        self.responses_by_cookie.pop(oldest, None)
+                self._apply_response(event_id, records, pending)
 
-        print(f"[Huanan OnDataResponse] {event['event_id']} {event['event']}: {response_data}")
+        if self.log_callbacks:
+            print(f"[Huanan OnDataResponse] {event['event_id']} {event['event']}: {response_data}")
 
     def _update_connection_state(self, response_data: str) -> None:
         parts = [part.strip() for part in response_data.split(",")]
@@ -465,9 +379,31 @@ class HuananRouter:
         elif conn_type == 3:
             self.overseas_connected = connected
 
-    def _merge_order_records(self, records: list[dict[str, Any]]) -> None:
+    def _apply_response(
+        self,
+        event_id: int,
+        records: list[dict[str, str]],
+        pending: dict[str, str],
+    ) -> None:
+        operation = pending.get("operation", "")
+        order_id = pending.get("order_id", "")
+        if event_id == 101 and order_id and order_id in self.orders and records:
+            normalized = normalize_order_action_record(records[0])
+            order = self.orders[order_id]
+            order.update(normalized)
+            success_status = {
+                "create_order": "accepted",
+                "modify_order": "modified",
+                "cancel_order": "cancelled",
+            }.get(operation, "accepted")
+            order["status"] = success_status if normalized["Valid"] else "rejected"
+            return
+        if event_id == 102 and operation == "query_orders":
+            self._merge_order_query_records(records)
+
+    def _merge_order_query_records(self, records: list[dict[str, str]]) -> None:
         for record in records:
-            normalized = _normalize_record_keys(record)
+            normalized = normalize_order_query_record(record)
             oid = _as_str(normalized.get("OID"))
             order_no = _as_str(normalized.get("OrderNo"))
             if not oid and not order_no:
@@ -484,7 +420,32 @@ class HuananRouter:
 
             if target_id:
                 self.orders[target_id].update(normalized)
-                self.orders[target_id]["status"] = normalized.get("Status", self.orders[target_id].get("status", "updated"))
+                self.orders[target_id]["status"] = normalized.get("Status") or normalized.get("OrderStatus") or "updated"
+
+    def _register_request(self, result: Any, operation: str, order_id: str = "") -> str:
+        result_text = _as_str(result)
+        cookie = response_cookie(result_text)
+        if cookie:
+            with self._lock:
+                self._pending_requests[cookie] = {"operation": operation, "order_id": order_id}
+        return cookie
+
+    def wait_for_response(self, cookie: str, timeout: float = 30.0) -> dict[str, Any] | None:
+        if not cookie:
+            return None
+        with self._lock:
+            existing = self.responses_by_cookie.get(cookie)
+        if existing is not None:
+            return existing
+        deadline = _time.monotonic() + timeout
+        while _time.monotonic() < deadline:
+            self.pump_messages()
+            with self._lock:
+                event = self.responses_by_cookie.get(cookie)
+            if event is not None:
+                return event
+            _time.sleep(0.01)
+        return None
 
     def _new_order_id(self) -> str:
         self._order_seq += 1
@@ -504,23 +465,46 @@ class HuananRouter:
             raise HuananError("symbol is required", 400)
 
         qty = _as_int(payload.get("qty"), "qty")
+        if qty <= 0:
+            raise HuananError("qty must be greater than zero", 400)
+        action = payload.get("BS", payload.get("action", payload.get("side")))
+        if action in (None, ""):
+            raise HuananError("action is required", 400)
+        try:
+            bs = _as_int(enum_value(action, ACTION_TO_BS, None, "action"), "BS")
+            tt = _as_int(enum_value(payload.get("TT", payload.get("trade_type")), TRADE_TYPE_TO_TT, 0, "trade_type"), "TT")
+            ot = _as_int(enum_value(payload.get("OT", payload.get("order_type", payload.get("order_kind"))), ORDER_TYPE_TO_OT, 0, "order_type"), "OT")
+            pt = _as_int(enum_value(payload.get("PT", payload.get("price_type")), PRICE_TYPE_TO_PT, 0, "price_type"), "PT")
+            pay_type = _as_int(enum_value(payload.get("PayType", payload.get("pay_type")), PAY_TYPE_TO_VALUE, 0, "pay_type"), "PayType")
+            cond = _as_str(enum_value(payload.get("Cond", payload.get("time_in_force")), TIME_IN_FORCE_TO_COND, "0", "time_in_force"))
+        except ValueError as exc:
+            raise HuananError(str(exc), 400) from exc
+        if bs not in {1, 2}:
+            raise HuananError("BS/action must be BUY(1) or SELL(2)", 400)
+        if tt not in {0, 1, 2, 5, 7}:
+            raise HuananError("unsupported trade_type/TT", 400)
+        if ot not in {0, 1, 2, 9, 16, 17, 18}:
+            raise HuananError("unsupported order_type/OT", 400)
+        if pt not in {0, 1, 2, 3, 4}:
+            raise HuananError("unsupported price_type/PT", 400)
+        if cond not in {"0", "1", "2"}:
+            raise HuananError("unsupported time_in_force/Cond", 400)
         price = _as_str(payload.get("price"), "0")
-        action = payload.get("action", payload.get("side", "Buy"))
-        bs = _as_int(_enum(payload.get("BS", action), ACTION_TO_BS, 1, "BS"), "BS")
-        tt = _as_int(_enum(payload.get("TT", payload.get("trade_type")), TRADE_TYPE_TO_TT, 0, "TT"), "TT")
-        ot = _as_int(_enum(payload.get("OT", payload.get("order_kind")), ORDER_KIND_TO_OT, 0, "OT"), "OT")
-        pt = _as_int(_enum(payload.get("PT", payload.get("price_type")), PRICE_TYPE_TO_PT, 0, "PT"), "PT")
-        pay_type = _as_int(_enum(payload.get("PayType", payload.get("order_type")), ORDER_TYPE_TO_PAY_TYPE, 0, "PayType"), "PayType")
-        cond = _as_str(_enum(payload.get("Cond", payload.get("time_in_force")), TIME_IN_FORCE_TO_COND, "0", "Cond"))
-        broker = _as_str(payload.get("broker", payload.get("Broker", "")))
-
-        if price in {"", "0", "0.0"} and "PT" not in payload and "price_type" not in payload:
-            pt = 1
+        if pt == 0:
+            try:
+                numeric_price = Decimal(price)
+                if not numeric_price.is_finite() or numeric_price <= 0:
+                    raise HuananError("a positive price is required for a limit order", 400)
+            except InvalidOperation as exc:
+                raise HuananError("price must be numeric", 400) from exc
+        elif pt == 4:
             price = "0"
+        broker = _as_str(payload.get("broker", payload.get("Broker", "")))
+        trade_date = _as_int(payload.get("trade_date", self.trade_date), "trade_date")
 
         result = self.trade_app.Stock_NewOrder(
             account_id,
-            self.trade_date,
+            trade_date,
             tt,
             ot,
             bs,
@@ -539,12 +523,13 @@ class HuananRouter:
             "account_id": account_id,
             "OID": "",
             "OrderNo": "",
-            "TradeDate": self.trade_date,
+            "TradeDate": trade_date,
             "TT": tt,
             "OT": ot,
             "BS": bs,
             "symbol": symbol,
             "qty": qty,
+            "quantity_unit": broker_quantity_unit(tt),
             "price": price,
             "PT": pt,
             "PayType": pay_type,
@@ -554,14 +539,12 @@ class HuananRouter:
             "status": "submitted",
             "com_result": _as_str(result),
         }
-        records = parse_response_records(order["com_result"])
-        if records:
-            order.update(_normalize_record_keys(records[0]))
 
         with self._lock:
             self.orders[order_id] = order
+        cookie = self._register_request(result, "create_order", order_id)
 
-        return {"order_id": order_id, "com_result": _as_str(result), "order": order}
+        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result), "order": order}
 
     def _order_from_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         order_id = _as_str(payload.get("order_id"))
@@ -592,16 +575,19 @@ class HuananRouter:
         tt = _as_int(order.get("TT", 0), "TT")
         ot = _as_int(order.get("OT", 0), "OT")
         bs = _as_int(order.get("BS", 1), "BS")
-        qty = _as_int(order.get("qty"), "qty")
-        qcurrent = _as_int(_first_present(order, ("QCurrent", "current_qty", "qcurrent"), qty), "current_qty")
+        qty = _as_int(payload.get("cancel_qty", 0), "cancel_qty")
+        if qty < 0:
+            raise HuananError("cancel_qty must be zero or greater", 400)
+        qcurrent = _as_int(_first_present(order, ("QCurrent", "current_qty", "qcurrent"), order.get("qty", 0)), "current_qty")
         qmatch = _as_int(_first_present(order, ("QMatch", "matched_qty", "qmatch"), 0), "matched_qty")
-        pre_order = _as_int(_first_present(order, ("pre_order", "nPreOrder"), 0), "pre_order")
-        price = _as_str(_first_present(order, ("price", "szPrice"), "0"))
-        cond = _as_str(_first_present(order, ("Cond", "time_in_force"), "0"))
+        pre_order = _as_int(_first_present(order, ("PreOrder", "pre_order", "nPreOrder"), 0), "pre_order")
+        price = _as_str(_first_present(order, ("Price", "price", "szPrice"), "0"))
+        cond = self._input_cond(_as_str(_first_present(order, ("Cond", "time_in_force"), "0")))
+        trade_date = _as_int(_first_present(order, ("TradeDate", "trade_date"), self.trade_date), "trade_date")
 
         result = self.trade_app.Stock_CancelOrder(
             account_id,
-            self.trade_date,
+            trade_date,
             tt,
             ot,
             oid,
@@ -619,10 +605,13 @@ class HuananRouter:
         if order_id in self.orders:
             self.orders[order_id]["status"] = "cancel_requested"
             self.orders[order_id]["com_result"] = _as_str(result)
+        cookie = self._register_request(result, "cancel_order", order_id)
 
-        return {"order_id": order_id, "com_result": _as_str(result)}
+        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result)}
 
     def modify_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not any(name in payload for name in ("new_qty", "price", "price_type", "PT", "time_in_force", "Cond")):
+            raise HuananError("modify requires new_qty, price, price_type, or time_in_force", 400)
         order = self._order_from_payload(payload)
         account_id = self._account(order, stock=True)
         order_id = _as_str(order.get("order_id"))
@@ -635,20 +624,26 @@ class HuananRouter:
         tt = _as_int(order.get("TT", 0), "TT")
         ot = _as_int(order.get("OT", 0), "OT")
         bs = _as_int(order.get("BS", 1), "BS")
-        qty = _as_int(order.get("qty"), "qty")
+        qty = _as_int(payload.get("new_qty", order.get("qty")), "new_qty")
+        if qty <= 0:
+            raise HuananError("new_qty must be greater than zero", 400)
         qcurrent = _as_int(_first_present(order, ("QCurrent", "current_qty", "qcurrent"), qty), "current_qty")
         qmatch = _as_int(_first_present(order, ("QMatch", "matched_qty", "qmatch"), 0), "matched_qty")
-        pre_order = _as_int(_first_present(order, ("pre_order", "nPreOrder"), 0), "pre_order")
+        pre_order = _as_int(_first_present(order, ("PreOrder", "pre_order", "nPreOrder"), 0), "pre_order")
 
         new_price = _as_str(payload.get("price", ""))
         change_price = 1 if new_price != "" else 0
-        new_pt = _as_str(_enum(payload.get("PT", payload.get("price_type")), PRICE_TYPE_TO_PT, 0, "PT"))
-        new_cond = _as_str(_enum(payload.get("Cond", payload.get("time_in_force")), TIME_IN_FORCE_TO_COND, order.get("Cond", "0"), "Cond"))
-        cond = _as_str(order.get("Cond", "0"))
+        try:
+            new_pt = _as_str(enum_value(payload.get("PT", payload.get("price_type")), PRICE_TYPE_TO_PT, order.get("PT", 0), "price_type"))
+            new_cond = _as_str(enum_value(payload.get("Cond", payload.get("time_in_force")), TIME_IN_FORCE_TO_COND, self._input_cond(_as_str(order.get("Cond", "0"))), "time_in_force"))
+        except ValueError as exc:
+            raise HuananError(str(exc), 400) from exc
+        cond = self._input_cond(_as_str(order.get("Cond", "0")))
+        trade_date = _as_int(_first_present(order, ("TradeDate", "trade_date"), self.trade_date), "trade_date")
 
         result = self.trade_app.Stock_ModifyOrder(
             account_id,
-            self.trade_date,
+            trade_date,
             tt,
             ot,
             oid,
@@ -671,26 +666,34 @@ class HuananRouter:
             self.orders[order_id]["com_result"] = _as_str(result)
             if new_price != "":
                 self.orders[order_id]["price"] = new_price
-            if "qty" in payload:
+            if "new_qty" in payload:
                 self.orders[order_id]["qty"] = qty
                 self.orders[order_id]["current_qty"] = qty
+        cookie = self._register_request(result, "modify_order", order_id)
 
-        return {"order_id": order_id, "com_result": _as_str(result)}
+        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result)}
+
+    @staticmethod
+    def _input_cond(value: str) -> str:
+        return {"R": "0", "F": "1", "I": "2"}.get(value.upper(), value)
 
     def query_orders(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryOrder(account, int(force_query))
-        return {"account_id": account, "com_result": _as_str(result)}
+        cookie = self._register_request(result, "query_orders")
+        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
 
     def query_trades(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryMatch(account, int(force_query))
-        return {"account_id": account, "com_result": _as_str(result)}
+        cookie = self._register_request(result, "query_trades")
+        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
 
     def query_positions(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryPosition(account, self.trade_date, int(force_query))
-        return {"account_id": account, "com_result": _as_str(result)}
+        cookie = self._register_request(result, "query_positions")
+        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
 
     def query_data(self, payload: dict[str, Any]) -> dict[str, Any]:
         api = _as_str(payload.get("api"))
@@ -699,4 +702,5 @@ class HuananRouter:
         params = _as_str(payload.get("params", payload.get("param", "")))
         account = self._account(payload, stock=False)
         result = self.trade_app.MIX_QueryData(account, api, params)
-        return {"account_id": account, "api": api, "params": params, "com_result": _as_str(result)}
+        cookie = self._register_request(result, "query_data")
+        return {"account_id": account, "api": api, "params": params, "cookie": cookie, "com_result": _as_str(result)}

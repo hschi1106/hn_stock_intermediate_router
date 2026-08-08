@@ -12,6 +12,8 @@ $ezhifaInstallerUrl = 'https://www.entrust.com.tw/upload/entrust/software/%E6%96
 $ezhifaInstaller = Join-Path ([IO.Path]::GetTempPath()) 'huanan-ezhifa-10.20-hnssetup.exe'
 $pythonInstaller = Join-Path $vendorRoot 'python-3.10.11-x86.exe'
 $requirements = Join-Path $repoRoot 'requirements.txt'
+$runtimeDirectory = Join-Path $repoRoot '.runtime'
+$bridgeScript = Join-Path $repoRoot 'bridge\HuananBridgeHost.ps1'
 $apiDirectory = 'C:\HNSP\XQTrade\HNS\exe'
 $apiDll = Join-Path $apiDirectory 'apiHNS.dll'
 
@@ -70,7 +72,7 @@ if (-not (Test-Path -LiteralPath $apiDll)) {
     if ($SkipEzhifaInstaller) {
         throw "apiHNS.dll was not found at $apiDll and -SkipEzhifaInstaller was used."
     }
-    Write-Host '[1/6] Downloading the official Hua Nan eZhifa installer...'
+    Write-Host '[1/7] Downloading the official Hua Nan eZhifa installer...'
     Invoke-WebRequest -Uri $ezhifaInstallerUrl -OutFile $ezhifaInstaller
 
     $signature = Get-AuthenticodeSignature -LiteralPath $ezhifaInstaller
@@ -79,7 +81,7 @@ if (-not (Test-Path -LiteralPath $apiDll)) {
         throw 'The downloaded eZhifa installer did not have the expected valid SYSJUST signature.'
     }
 
-    Write-Host '[1/6] Starting the verified Hua Nan eZhifa installer...'
+    Write-Host '[1/7] Starting the verified Hua Nan eZhifa installer...'
     Write-Host 'Keep the default C:\HNSP installation directory. Complete the installer UI.'
     try {
         $process = Start-Process -FilePath $ezhifaInstaller -Wait -PassThru
@@ -95,12 +97,18 @@ if (-not (Test-Path -LiteralPath $apiDll)) {
     throw "Installation finished, but apiHNS.dll was not found at $apiDll. Reinstall eZhifa to C:\HNSP."
 }
 
-Write-Host '[2/6] Preparing eZhifa API dependencies...'
+Write-Host '[2/7] Preparing eZhifa API dependencies...'
 foreach ($name in @('DaJSON.dll', 'DALog.dll', 'Gzip2.dll')) {
     $source = Join-Path 'C:\HNSP' $name
     $target = Join-Path $apiDirectory $name
     if (Test-Path -LiteralPath $source) {
-        Copy-Item -LiteralPath $source -Destination $target -Force
+        $copyRequired = -not (Test-Path -LiteralPath $target)
+        if (-not $copyRequired) {
+            $copyRequired = (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $target).Hash
+        }
+        if ($copyRequired) {
+            Copy-Item -LiteralPath $source -Destination $target -Force
+        }
     } elseif (-not (Test-Path -LiteralPath $target)) {
         throw "Required eZhifa dependency was not found: $source"
     }
@@ -111,10 +119,10 @@ $secuComp = Get-ChildItem -LiteralPath $apiDirectory -Filter 'SecuComp.dll' -Fil
 if ($secuComp) {
     Copy-Item -LiteralPath $secuComp.FullName -Destination (Join-Path $repoRoot 'SecuComp.dll') -Force
 } else {
-    Write-Host '[2/6] SecuComp.dll is not shipped with this eZhifa version; skipping the legacy compatibility copy.'
+    Write-Host '[2/7] Current eZhifa uses CADLL\SecuCompHNS.dll; skipping the legacy SecuComp.dll copy.'
 }
 
-Write-Host '[3/6] Registering the 32-bit apiHNS COM server...'
+Write-Host '[3/7] Registering the 32-bit apiHNS COM server...'
 $regsvr32 = Join-Path $env:windir 'SysWOW64\regsvr32.exe'
 if (-not (Test-Path -LiteralPath $regsvr32)) {
     throw "32-bit regsvr32 was not found: $regsvr32"
@@ -133,7 +141,7 @@ if (-not $python) {
         throw "Missing bundled installer: $pythonInstaller"
     }
 
-    Write-Host '[4/6] Installing Python 3.10.11 x86...'
+    Write-Host '[4/7] Installing Python 3.10.11 x86...'
     $arguments = @(
         '/passive',
         'InstallAllUsers=0',
@@ -158,7 +166,7 @@ if ($LASTEXITCODE -ne 0 -or $pythonBits -ne '32') {
     throw "The selected interpreter is not 32-bit: $python"
 }
 
-Write-Host "[5/6] Creating the x86 virtual environment with $python ..."
+Write-Host "[5/7] Creating the x86 virtual environment with $python ..."
 $venvDirectory = Join-Path $repoRoot '.venv'
 $venvPython = Join-Path $venvDirectory 'Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $venvPython)) {
@@ -177,7 +185,41 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Failed to install Python dependencies.'
 }
 
-Write-Host '[6/6] Creating local configuration if needed...'
+Write-Host '[6/7] Preparing the strongly typed Hua Nan COM bridge...'
+$interop = Get-ChildItem -LiteralPath $vendorRoot -Filter 'Interop.DJTRADEOBJLibHNS.dll' -File -Recurse |
+    Where-Object {
+        $_.FullName -match '[\\/]bin[\\/]x86[\\/]Debug[\\/]' -and
+        (Test-Path -LiteralPath (Join-Path $_.Directory.FullName 'ConfigAPI')) -and
+        (Test-Path -LiteralPath (Join-Path $_.Directory.FullName 'Config'))
+    } |
+    Select-Object -First 1
+if (-not $interop) {
+    throw 'The official x86 Interop.DJTRADEOBJLibHNS.dll was not found under vendor.'
+}
+if (-not (Test-Path -LiteralPath $bridgeScript)) {
+    throw "The COM bridge script is missing: $bridgeScript"
+}
+New-Item -ItemType Directory -Path $runtimeDirectory -Force | Out-Null
+$runtimeInterop = Join-Path $runtimeDirectory 'Interop.DJTRADEOBJLibHNS.dll'
+Copy-Item -LiteralPath $interop.FullName -Destination $runtimeInterop -Force
+$sampleBin = $interop.Directory.FullName
+foreach ($configurationDirectory in @('ConfigAPI', 'Config')) {
+    $sourceDirectory = Join-Path $sampleBin $configurationDirectory
+    if (-not (Test-Path -LiteralPath $sourceDirectory)) {
+        throw "The official sample runtime directory is missing: $sourceDirectory"
+    }
+    Copy-Item -LiteralPath $sourceDirectory -Destination $runtimeDirectory -Recurse -Force
+}
+$systemPowerShellDirectory = Join-Path $env:windir 'SysWOW64\WindowsPowerShell\v1.0'
+$systemPowerShell = Join-Path $systemPowerShellDirectory 'powershell.exe'
+$systemPowerShellConfig = Join-Path $systemPowerShellDirectory 'powershell.exe.config'
+if (-not (Test-Path -LiteralPath $systemPowerShell) -or -not (Test-Path -LiteralPath $systemPowerShellConfig)) {
+    throw 'The Windows 32-bit PowerShell host is missing.'
+}
+Copy-Item -LiteralPath $systemPowerShell -Destination (Join-Path $runtimeDirectory 'HuananPowerShellHost.exe') -Force
+Copy-Item -LiteralPath $systemPowerShellConfig -Destination (Join-Path $runtimeDirectory 'HuananPowerShellHost.exe.config') -Force
+
+Write-Host '[7/7] Creating local configuration if needed...'
 $envFile = Join-Path $repoRoot '.env'
 if (-not (Test-Path -LiteralPath $envFile)) {
     Copy-Item -LiteralPath (Join-Path $repoRoot '.env.example') -Destination $envFile

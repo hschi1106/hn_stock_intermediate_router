@@ -48,6 +48,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, self.server.router.health())
                 return
 
+            if method == "GET" and path.startswith("/responses/"):
+                cookie = path.removeprefix("/responses/")
+                if not cookie:
+                    raise HuananError("cookie is required", 400)
+                wait_ms = _query_int(query, "wait_ms", 0)
+                if wait_ms < 0 or wait_ms > 60000:
+                    raise HuananError("wait_ms must be between 0 and 60000", 400)
+                event = self.server.router.wait_for_response(cookie, wait_ms / 1000)
+                self._send_json(200 if event else 202, event or {"cookie": cookie, "status": "pending"})
+                return
+
             if method == "GET" and path == "/account/orders":
                 self._send_json(200, self.server.router.query_orders(_query_int(query, "force_query", 0), _query_str(query, "account_id", "")))
                 return

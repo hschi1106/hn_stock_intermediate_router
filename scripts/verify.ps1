@@ -5,8 +5,14 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $repoRoot '.venv\Scripts\python.exe'
 $apiDll = 'C:\HNSP\XQTrade\HNS\exe\apiHNS.dll'
+$bridgeHost = Join-Path $repoRoot '.runtime\HuananPowerShellHost.exe'
+$bridgeScript = Join-Path $repoRoot 'bridge\HuananBridgeHost.ps1'
+$interopDll = Join-Path $repoRoot '.runtime\Interop.DJTRADEOBJLibHNS.dll'
+$stockConfig = Join-Path $repoRoot '.runtime\ConfigAPI\Stock.xml'
+$futureConfig = Join-Path $repoRoot '.runtime\ConfigAPI\Future.xml'
+$quotaConfig = Join-Path $repoRoot '.runtime\Config\XTC\TW\HNS_StockQuota.xml'
 
-foreach ($path in @($python, $apiDll)) {
+foreach ($path in @($python, $apiDll, $bridgeHost, $bridgeScript, $interopDll, $stockConfig, $futureConfig, $quotaConfig)) {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "Required file is missing: $path"
     }
@@ -15,23 +21,26 @@ foreach ($path in @($python, $apiDll)) {
 $check = @'
 import struct
 import sys
+import os
 
-import pythoncom
-import win32com.client
+from dotnet_bridge import PowerShellTradeApp
 
 if struct.calcsize("P") * 8 != 32:
     raise SystemExit("ERROR: .venv is not using 32-bit Python")
 
-pythoncom.CoInitialize()
+root = os.getcwd()
+bridge = PowerShellTradeApp(
+    os.path.join(root, ".runtime", "HuananPowerShellHost.exe"),
+    os.path.join(root, "bridge", "HuananBridgeHost.ps1"),
+    os.path.join(root, ".runtime", "Interop.DJTRADEOBJLibHNS.dll"),
+    startup=False,
+)
 try:
-    app = win32com.client.Dispatch("{CA21A016-FA04-41C5-AD06-536BF37D85AE}")
     print(f"Python: {sys.executable}")
     print("Python architecture: 32-bit")
-    print("Hua Nan TradeApp COM: available")
-    app = None
+    print("Hua Nan strongly typed COM bridge: available")
 finally:
-    pythoncom.CoFreeUnusedLibraries()
-    pythoncom.CoUninitialize()
+    bridge.Dispose()
 '@
 
 $check | & $python -
