@@ -1,0 +1,44 @@
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe.config
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.ResolveComReference.cache
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csprojResolveAssemblyReference.cache
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form1.resources
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form2.resources
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Properties.Resources.resources
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.GenerateResource.Cache
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.pdb
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\bin\Debug\Interop.DJTRADEOBJLibHNS.dll
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\Interop.DJTRADEOBJLibHNS.dll
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.exe
+C:\XT2\XQHNS\SERVER\DJTradeObj\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.pdb
+C:\Users\monkey_boy\Desktop\SampleAPI\VS.NET\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe.config
+C:\Users\monkey_boy\Desktop\SampleAPI\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\Interop.DJTRADEOBJLibHNS.dll
+C:\Users\monkey_boy\Desktop\SampleAPI\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.ResolveComReference.cache
+C:\Users\monkey_boy\Desktop\SampleAPI\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.exe
+C:\Users\monkey_boy\Desktop\SampleAPI\VS.NET\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.pdb
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe.config
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\Interop.DJTRADEOBJLibHNS.dll
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.ResolveComReference.cache
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.exe
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.pdb
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.pdb
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\bin\Debug\Interop.DJTRADEOBJLibHNS.dll
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csprojResolveAssemblyReference.cache
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form1.resources
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form2.resources
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Properties.Resources.resources
+E:\WorkZone\0.客製化下單\API下單元件20190702\下單api 原始碼\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.GenerateResource.Cache
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe.config
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\Interop.DJTRADEOBJLibHNS.dll
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.ResolveComReference.cache
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.exe
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.pdb
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csprojResolveAssemblyReference.cache
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form1.resources
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Form2.resources
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.Properties.Resources.resources
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\obj\Debug\TradeObjTest.csproj.GenerateResource.Cache
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.exe
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\bin\Debug\TradeObjTest.pdb
+E:\WorkZone\0.客製化下單\逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\bin\Debug\Interop.DJTRADEOBJLibHNS.dll

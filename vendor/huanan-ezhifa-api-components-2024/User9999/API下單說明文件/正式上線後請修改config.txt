@@ -1,0 +1,9 @@
+正式連線設定如下(請提供帳號及測試報告,向所屬營業員申請正式上線)
+<?xml version="1.0" encoding="utf-8" ?>
+<configuration>
+<appSettings>
+<add key="TradeDas" value="smarttradeAPI.entrust.com.tw/tradedas" />
+<add key="UserID" value="" />
+<add key="UserPWD" value="" />
+</appSettings>
+</configuration>

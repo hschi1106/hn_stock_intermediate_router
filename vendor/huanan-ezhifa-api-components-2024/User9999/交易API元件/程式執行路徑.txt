@@ -1,0 +1,1 @@
+逐筆下單嘉實API使用範例\TradeObjTest\TradeObjTest\bin\x86\Debug

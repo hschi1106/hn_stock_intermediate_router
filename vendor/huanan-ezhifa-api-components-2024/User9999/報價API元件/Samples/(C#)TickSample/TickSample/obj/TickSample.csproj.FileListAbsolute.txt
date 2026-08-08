@@ -1,0 +1,30 @@
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\exed\TickSample.exe
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\exed\TickSample.pdb
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\ResolveAssemblyReference.cache
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\Interop.JDTCSCQuoteOBJLib.dll
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.ResolveComReference.cache
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.MainForm.resources
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.Properties.Resources.resources
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.GenerateResource.Cache
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.exe
+D:\Project\XQ\XQTCSC\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.pdb
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.exe
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.pdb
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\exed\TickSample.exe
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\exed\TickSample.pdb
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\ResolveAssemblyReference.cache
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\Interop.JDESUNAPQuoteOBJLib.dll
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.ResolveComReference.cache
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.MainForm.resources
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.Properties.Resources.resources
+D:\Project\XQ\XQESUNAP\SERVER\JDQuoteObj\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.GenerateResource.Cache
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.exe
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.pdb
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\ResolveAssemblyReference.cache
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.ResolveComReference.cache
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.MainForm.resources
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.Properties.Resources.resources
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.GenerateResource.Cache
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\exed\TickSample.exe
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\exed\TickSample.pdb
+C:\Documents and Settings\whlin\桌面\Samples\(C#)TickSample\TickSample\obj\Debug\Interop.JDHNSQuoteOBJLib.dll

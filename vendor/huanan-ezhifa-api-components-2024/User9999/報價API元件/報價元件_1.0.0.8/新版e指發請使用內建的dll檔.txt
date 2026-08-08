@@ -1,0 +1,6 @@
+檔案路徑在e指發目錄底下：  
+預設 C:\HNS\  JDHNSQuoteObj.dll 
+
+註冊此檔
+regsvr32 JDHNSQuoteObj.dll
+ 

@@ -1,0 +1,10 @@
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\Interop.JDHNSQuoteOBJLib.dll
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.ResolveComReference.cache
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.exe
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.pdb
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\exed\TickSample.exe
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\exed\TickSample.pdb
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csprojResolveAssemblyReference.cache
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.MainForm.resources
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.Properties.Resources.resources
+C:\Users\monkey_boy\Desktop\新增資料夾\user12\user12\報價API元件\Samples\(C#)TickSample\TickSample\obj\Debug\TickSample.csproj.GenerateResource.Cache
