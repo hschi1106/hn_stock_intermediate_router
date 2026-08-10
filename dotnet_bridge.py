@@ -233,3 +233,25 @@ class PowerShellTradeApp:
         except subprocess.TimeoutExpired:
             self._process.terminate()
             self._process.wait(timeout=3)
+
+    def ForceTerminate(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self._process.stdin is not None:
+                self._process.stdin.close()
+        except Exception:
+            pass
+        try:
+            if self._process.poll() is None:
+                self._process.terminate()
+                self._process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait(timeout=1)
+        except Exception:
+            pass
+        finally:
+            with self._condition:
+                self._condition.notify_all()

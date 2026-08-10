@@ -83,6 +83,12 @@ class Benchmark:
         started = time.perf_counter()
         request_result = self.request(name, method, path, body)
         payload = request_result["payload"]
+        if isinstance(payload, dict) and "event_id" in payload:
+            request_result["callback_ms"] = request_result["request_ms"]
+            request_result["callback"] = summarize_callback(payload)
+            request_result.pop("payload", None)
+            return request_result
+
         cookie = str(payload.get("cookie", "")) if isinstance(payload, dict) else ""
         callback_summary: dict[str, Any] | None = None
         if cookie:

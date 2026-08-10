@@ -60,15 +60,36 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
 
             if method == "GET" and path == "/account/orders":
-                self._send_json(200, self.server.router.query_orders(_query_int(query, "force_query", 0), _query_str(query, "account_id", "")))
+                self._send_json(
+                    200,
+                    self.server.router.query_orders(
+                        _query_int(query, "force_query", 0),
+                        _query_str(query, "account_id", ""),
+                        _query_int(query, "wait_ms", 30000),
+                    ),
+                )
                 return
 
             if method == "GET" and path == "/account/trades":
-                self._send_json(200, self.server.router.query_trades(_query_int(query, "force_query", 0), _query_str(query, "account_id", "")))
+                self._send_json(
+                    200,
+                    self.server.router.query_trades(
+                        _query_int(query, "force_query", 0),
+                        _query_str(query, "account_id", ""),
+                        _query_int(query, "wait_ms", 30000),
+                    ),
+                )
                 return
 
             if method == "GET" and path == "/account/positions":
-                self._send_json(200, self.server.router.query_positions(_query_int(query, "force_query", 0), _query_str(query, "account_id", "")))
+                self._send_json(
+                    200,
+                    self.server.router.query_positions(
+                        _query_int(query, "force_query", 0),
+                        _query_str(query, "account_id", ""),
+                        _query_int(query, "wait_ms", 30000),
+                    ),
+                )
                 return
 
             if method == "POST" and path == "/orders/create":
@@ -131,6 +152,7 @@ def run() -> int:
     load_dotenv_if_available()
     router = HuananRouter.from_env()
     server: RouterHTTPServer | None = None
+    force_stop = False
 
     try:
         print("[startup] initializing Huanan COM TradeApp")
@@ -138,7 +160,11 @@ def run() -> int:
         server = RouterHTTPServer(("127.0.0.1", router.port), RequestHandler, router)
 
         def stop(_signum: int, _frame: Any) -> None:
+            nonlocal force_stop
+            force_stop = True
             server.running = False
+            router.force_terminate()
+            raise KeyboardInterrupt
 
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
@@ -156,7 +182,10 @@ def run() -> int:
     finally:
         if server is not None:
             server.server_close()
-        router.shutdown()
+        if force_stop:
+            router.force_terminate()
+        else:
+            router.shutdown()
         print("[shutdown] Huanan router stopped")
 
 

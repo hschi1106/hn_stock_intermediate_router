@@ -6,10 +6,26 @@ from huanan import HuananError, HuananRouter
 class FakeTradeApp:
     def __init__(self) -> None:
         self.new_order_args = None
+        self.force_terminated = False
 
     def Stock_NewOrder(self, *args):
         self.new_order_args = args
         return "<rc=1|cookie=7>"
+
+    def Stock_QueryOrder(self, *args):
+        return "<rc=1|cookie=11>"
+
+    def Stock_QueryMatch(self, *args):
+        return "<rc=1|cookie=12>"
+
+    def Stock_QueryPosition(self, *args):
+        return "<rc=1|cookie=13>"
+
+    def MIX_QueryData(self, *args):
+        return "<rc=1|cookie=14>"
+
+    def ForceTerminate(self):
+        self.force_terminated = True
 
 
 class RouterTests(unittest.TestCase):
@@ -61,6 +77,102 @@ class RouterTests(unittest.TestCase):
         router, _ = self.make_router()
         router.responses_by_cookie["7"] = {"event_id": 102}
         self.assertEqual(router.wait_for_response("7", 0), {"event_id": 102})
+
+    def test_query_positions_waits_and_returns_callback_event(self) -> None:
+        router, _ = self.make_router()
+        router.responses_by_cookie["13"] = {
+            "event_id": 102,
+            "event": "trade_query",
+            "metadata": {"rc": "1", "cookie": "13"},
+            "records": [{"F0": "", "F1": "067397", "F2": "268000", "F3": "268000"}],
+        }
+
+        result = router.query_positions(force_query=1, wait_ms=0)
+
+        self.assertEqual(result["cookie"], "13")
+        self.assertEqual(result["event_id"], 102)
+        self.assertEqual(result["records"][0]["symbol"], "067397")
+        self.assertEqual(result["records"][0]["depository_previous"], 268000)
+        self.assertEqual(result["raw_records"][0]["F1"], "067397")
+        self.assertEqual(result["account_id"], "account")
+        self.assertEqual(result["com_result"], "<rc=1|cookie=13>")
+
+    def test_query_orders_timeout_raises_gateway_timeout(self) -> None:
+        router, _ = self.make_router()
+
+        with self.assertRaisesRegex(HuananError, "timed out waiting for broker callback") as ctx:
+            router.query_orders(force_query=1, wait_ms=0)
+
+        self.assertEqual(ctx.exception.status_code, 504)
+
+    def test_query_data_accepts_wait_ms_from_payload(self) -> None:
+        router, _ = self.make_router()
+        router.responses_by_cookie["14"] = {
+            "event_id": 103,
+            "event": "account_query",
+            "metadata": {"rc": "1", "cookie": "14"},
+            "records": [{"F0": "ok"}],
+        }
+
+        result = router.query_data({"api": "eRTQuota", "params": "P0=067397", "wait_ms": 0})
+
+        self.assertEqual(result["cookie"], "14")
+        self.assertEqual(result["event_id"], 103)
+        self.assertEqual(result["api"], "eRTQuota")
+
+    def test_query_orders_returns_normalized_records(self) -> None:
+        router, _ = self.make_router()
+        router.responses_by_cookie["11"] = {
+            "event_id": 102,
+            "event": "trade_query",
+            "metadata": {"rc": "1", "cookie": "11"},
+            "records": [
+                {
+                    "F0": "9309-0158162",
+                    "F1": "20260810",
+                    "F2": "0",
+                    "F3": "0",
+                    "F4": "1",
+                    "F5": "067397",
+                    "F6": "0",
+                    "F7": "52.3",
+                    "F8": "1",
+                    "F9": "A12345",
+                    "F10": "0",
+                    "F11": "0",
+                    "F14": "N",
+                    "F15": "OID123",
+                    "F16": "0",
+                    "F18": "1",
+                    "F26": "queued",
+                    "F27": "0",
+                    "F28": "ok",
+                    "F30": "R",
+                }
+            ],
+        }
+
+        result = router.query_orders(force_query=1, wait_ms=0)
+
+        self.assertEqual(result["records"][0]["symbol"], "067397")
+        self.assertEqual(result["records"][0]["order_no"], "A12345")
+        self.assertEqual(result["records"][0]["oid"], "OID123")
+        self.assertEqual(result["raw_records"][0]["F5"], "067397")
+
+    def test_force_terminate_uses_bridge_force_terminate(self) -> None:
+        router, app = self.make_router()
+        router.connected = True
+        router.logged_in = True
+        router.stock_connected = True
+        router.com_initialized = True
+
+        router.force_terminate()
+
+        self.assertTrue(app.force_terminated)
+        self.assertFalse(router.connected)
+        self.assertFalse(router.logged_in)
+        self.assertFalse(router.stock_connected)
+        self.assertFalse(router.com_initialized)
 
 
 if __name__ == "__main__":

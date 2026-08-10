@@ -21,6 +21,7 @@ from huanan_protocol import (
     enum_value,
     normalize_order_action_record,
     normalize_order_query_record,
+    normalize_position_record,
     parse_response_records,
     response_cookie,
     split_response,
@@ -223,6 +224,23 @@ class HuananRouter:
                 pass
         if self.com_initialized:
             self.com_initialized = False
+
+    def force_terminate(self) -> None:
+        if self.trade_app is not None:
+            try:
+                force_terminate = getattr(self.trade_app, "ForceTerminate", None)
+                if callable(force_terminate):
+                    force_terminate()
+                else:
+                    self.trade_app.Dispose()
+            except Exception:
+                pass
+        self.connected = False
+        self.logged_in = False
+        self.stock_connected = False
+        self.futures_connected = False
+        self.overseas_connected = False
+        self.com_initialized = False
 
     def pump_messages(self) -> None:
         if not self.com_initialized or self.trade_app is None:
@@ -446,6 +464,77 @@ class HuananRouter:
                 return event
             _time.sleep(0.01)
         return None
+
+    def _await_query_response(
+        self,
+        result: Any,
+        operation: str,
+        wait_ms: int,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if wait_ms < 0 or wait_ms > 60000:
+            raise HuananError("wait_ms must be between 0 and 60000", 400)
+
+        result_text = _as_str(result)
+        cookie = self._register_request(result_text, operation)
+        if not cookie:
+            raise HuananError(f"{operation} did not return a broker cookie")
+
+        event = self.wait_for_response(cookie, wait_ms / 1000)
+        if event is None:
+            raise HuananError(f"{operation} timed out waiting for broker callback", 504)
+
+        response = dict(event)
+        response["cookie"] = cookie
+        response["com_result"] = result_text
+        raw_records = event.get("records", [])
+        normalized_records = self._format_query_records(operation, raw_records)
+        if normalized_records is not raw_records:
+            response["raw_records"] = raw_records
+            response["records"] = normalized_records
+        if extra:
+            response.update(extra)
+        return response
+
+    @staticmethod
+    def _format_query_records(operation: str, records: list[dict[str, str]]) -> list[dict[str, Any]]:
+        if operation == "query_positions":
+            return [HuananRouter._clean_record(normalize_position_record(record)) for record in records]
+        if operation == "query_orders":
+            return [HuananRouter._format_order_query_record(record) for record in records]
+        return records
+
+    @staticmethod
+    def _clean_record(record: dict[str, Any]) -> dict[str, Any]:
+        cleaned = dict(record)
+        cleaned.pop("raw_fields", None)
+        return cleaned
+
+    @staticmethod
+    def _format_order_query_record(record: dict[str, str]) -> dict[str, Any]:
+        normalized = HuananRouter._clean_record(normalize_order_query_record(record))
+        return {
+            "account_id": normalized.get("account_id"),
+            "trade_date": normalized.get("TradeDate"),
+            "trade_type": normalized.get("TT"),
+            "order_type": normalized.get("OT"),
+            "side": normalized.get("BS"),
+            "symbol": normalized.get("StockID"),
+            "price_type": normalized.get("PT"),
+            "price": normalized.get("Price"),
+            "qty": normalized.get("Qty"),
+            "order_no": normalized.get("OrderNo"),
+            "matched_qty": normalized.get("QMatch"),
+            "cancelled_qty": normalized.get("QCancel"),
+            "status": normalized.get("Status"),
+            "oid": normalized.get("OID"),
+            "pre_order": normalized.get("PreOrder"),
+            "current_qty": normalized.get("QCurrent"),
+            "order_status": normalized.get("OrderStatus"),
+            "code": normalized.get("Code"),
+            "message": normalized.get("CodeMsg"),
+            "time_in_force": normalized.get("Cond"),
+        }
 
     def _new_order_id(self) -> str:
         self._order_seq += 1
@@ -677,23 +766,35 @@ class HuananRouter:
     def _input_cond(value: str) -> str:
         return {"R": "0", "F": "1", "I": "2"}.get(value.upper(), value)
 
-    def query_orders(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
+    def query_orders(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryOrder(account, int(force_query))
-        cookie = self._register_request(result, "query_orders")
-        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
+        return self._await_query_response(
+            result,
+            "query_orders",
+            wait_ms,
+            {"account_id": account},
+        )
 
-    def query_trades(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
+    def query_trades(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryMatch(account, int(force_query))
-        cookie = self._register_request(result, "query_trades")
-        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
+        return self._await_query_response(
+            result,
+            "query_trades",
+            wait_ms,
+            {"account_id": account},
+        )
 
-    def query_positions(self, force_query: int = 0, account_id: str = "") -> dict[str, Any]:
+    def query_positions(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryPosition(account, self.trade_date, int(force_query))
-        cookie = self._register_request(result, "query_positions")
-        return {"account_id": account, "cookie": cookie, "com_result": _as_str(result)}
+        return self._await_query_response(
+            result,
+            "query_positions",
+            wait_ms,
+            {"account_id": account},
+        )
 
     def query_data(self, payload: dict[str, Any]) -> dict[str, Any]:
         api = _as_str(payload.get("api"))
@@ -701,6 +802,11 @@ class HuananRouter:
             raise HuananError("api is required", 400)
         params = _as_str(payload.get("params", payload.get("param", "")))
         account = self._account(payload, stock=False)
+        wait_ms = _as_int(payload.get("wait_ms", 30000), "wait_ms")
         result = self.trade_app.MIX_QueryData(account, api, params)
-        cookie = self._register_request(result, "query_data")
-        return {"account_id": account, "api": api, "params": params, "cookie": cookie, "com_result": _as_str(result)}
+        return self._await_query_response(
+            result,
+            "query_data",
+            wait_ms,
+            {"account_id": account, "api": api, "params": params},
+        )

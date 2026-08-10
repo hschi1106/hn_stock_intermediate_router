@@ -207,6 +207,40 @@ Create 回傳本機 `order_id`、broker `cookie` 與送單快照。最終結果�
 
 `cancel_qty=0` 依官方文件表示整筆刪單。刪單 callback 成功後仍應呼叫 `/account/orders?force_query=1`，確認有效數量與委託狀態。
 
+## Query wait behavior
+
+The query endpoints now wait for the broker callback by default and return the callback JSON directly.
+
+- `GET /account/orders?force_query=1&wait_ms=30000`
+- `GET /account/trades?force_query=1&wait_ms=30000`
+- `GET /account/positions?force_query=1&wait_ms=30000`
+- `POST /account/query-data` with `{"api":"eRTQuota","params":"P0=067397","wait_ms":30000}`
+
+The response still includes the broker `cookie`, and `GET /responses/{cookie}` remains available for compatibility or follow-up polling.
+
+Example normalized `GET /account/positions` response:
+
+```json
+{
+  "event_id": 102,
+  "records": [
+    {
+      "trade_type": null,
+      "symbol": "067397",
+      "depository_previous": 268000,
+      "depository_current": 268000
+    }
+  ],
+  "raw_records": [
+    {
+      "F1": "067397",
+      "F2": "268000",
+      "F3": "268000"
+    }
+  ]
+}
+```
+
 ## Errors
 
 Router validation error：
