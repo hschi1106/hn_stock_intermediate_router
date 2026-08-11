@@ -22,6 +22,7 @@ from huanan_protocol import (
     normalize_order_action_record,
     normalize_order_query_record,
     normalize_position_record,
+    normalize_trade_match_record,
     parse_response_records,
     response_cookie,
     split_response,
@@ -470,8 +471,7 @@ class HuananRouter:
         result: Any,
         operation: str,
         wait_ms: int,
-        extra: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> list[dict[str, Any]]:
         if wait_ms < 0 or wait_ms > 60000:
             raise HuananError("wait_ms must be between 0 and 60000", 400)
 
@@ -484,17 +484,7 @@ class HuananRouter:
         if event is None:
             raise HuananError(f"{operation} timed out waiting for broker callback", 504)
 
-        response = dict(event)
-        response["cookie"] = cookie
-        response["com_result"] = result_text
-        raw_records = event.get("records", [])
-        normalized_records = self._format_query_records(operation, raw_records)
-        if normalized_records is not raw_records:
-            response["raw_records"] = raw_records
-            response["records"] = normalized_records
-        if extra:
-            response.update(extra)
-        return response
+        return self._format_query_records(operation, event.get("records", []))
 
     @staticmethod
     def _format_query_records(operation: str, records: list[dict[str, str]]) -> list[dict[str, Any]]:
@@ -502,7 +492,9 @@ class HuananRouter:
             return [HuananRouter._clean_record(normalize_position_record(record)) for record in records]
         if operation == "query_orders":
             return [HuananRouter._format_order_query_record(record) for record in records]
-        return records
+        if operation == "query_trades":
+            return [HuananRouter._clean_record(normalize_trade_match_record(record)) for record in records]
+        return [dict(record) for record in records]
 
     @staticmethod
     def _clean_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -518,7 +510,7 @@ class HuananRouter:
             "trade_date": normalized.get("TradeDate"),
             "trade_type": normalized.get("TT"),
             "order_type": normalized.get("OT"),
-            "side": normalized.get("BS"),
+            "side": HuananRouter._format_side(normalized.get("BS")),
             "symbol": normalized.get("StockID"),
             "price_type": normalized.get("PT"),
             "price": normalized.get("Price"),
@@ -535,6 +527,14 @@ class HuananRouter:
             "message": normalized.get("CodeMsg"),
             "time_in_force": normalized.get("Cond"),
         }
+
+    @staticmethod
+    def _format_side(value: Any) -> str | None:
+        if value == 1:
+            return "B"
+        if value == 2:
+            return "S"
+        return None
 
     def _new_order_id(self) -> str:
         self._order_seq += 1
@@ -766,35 +766,20 @@ class HuananRouter:
     def _input_cond(value: str) -> str:
         return {"R": "0", "F": "1", "I": "2"}.get(value.upper(), value)
 
-    def query_orders(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
+    def query_orders(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> list[dict[str, Any]]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryOrder(account, int(force_query))
-        return self._await_query_response(
-            result,
-            "query_orders",
-            wait_ms,
-            {"account_id": account},
-        )
+        return self._await_query_response(result, "query_orders", wait_ms)
 
-    def query_trades(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
+    def query_trades(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> list[dict[str, Any]]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryMatch(account, int(force_query))
-        return self._await_query_response(
-            result,
-            "query_trades",
-            wait_ms,
-            {"account_id": account},
-        )
+        return self._await_query_response(result, "query_trades", wait_ms)
 
-    def query_positions(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> dict[str, Any]:
+    def query_positions(self, force_query: int = 0, account_id: str = "", wait_ms: int = 30000) -> list[dict[str, Any]]:
         account = account_id or self.selected_stock_account
         result = self.trade_app.Stock_QueryPosition(account, self.trade_date, int(force_query))
-        return self._await_query_response(
-            result,
-            "query_positions",
-            wait_ms,
-            {"account_id": account},
-        )
+        return self._await_query_response(result, "query_positions", wait_ms)
 
     def query_data(self, payload: dict[str, Any]) -> dict[str, Any]:
         api = _as_str(payload.get("api"))
@@ -804,9 +789,22 @@ class HuananRouter:
         account = self._account(payload, stock=False)
         wait_ms = _as_int(payload.get("wait_ms", 30000), "wait_ms")
         result = self.trade_app.MIX_QueryData(account, api, params)
-        return self._await_query_response(
-            result,
-            "query_data",
-            wait_ms,
-            {"account_id": account, "api": api, "params": params},
-        )
+        if wait_ms < 0 or wait_ms > 60000:
+            raise HuananError("wait_ms must be between 0 and 60000", 400)
+
+        result_text = _as_str(result)
+        cookie = self._register_request(result_text, "query_data")
+        if not cookie:
+            raise HuananError("query_data did not return a broker cookie")
+
+        event = self.wait_for_response(cookie, wait_ms / 1000)
+        if event is None:
+            raise HuananError("query_data timed out waiting for broker callback", 504)
+
+        response = dict(event)
+        response["cookie"] = cookie
+        response["com_result"] = result_text
+        response["account_id"] = account
+        response["api"] = api
+        response["params"] = params
+        return response

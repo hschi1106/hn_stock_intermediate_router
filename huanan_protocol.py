@@ -205,6 +205,29 @@ def normalize_position_record(record: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def normalize_trade_match_record(record: dict[str, str]) -> dict[str, Any]:
+    return {
+        "account_id": record.get("F0", ""),
+        "trade_date": record.get("F1", ""),
+        "trade_type": _optional_int(record.get("F2")),
+        "symbol": record.get("F3", ""),
+        "side": _side_code(record.get("F4")),
+        "price_type": _optional_int(record.get("F5")),
+        "price": record.get("F6", ""),
+        "matched_qty": _optional_int(record.get("F7")),
+        "matched_amount": _optional_int(record.get("F8")),
+        "order_no": record.get("F9", ""),
+        "match_date": record.get("F10", ""),
+        "match_time": record.get("F11", ""),
+        "oid": record.get("F14", ""),
+        "exchange_match_seq": record.get("F15", ""),
+        "data_source": record.get("F17", ""),
+        "market_code": record.get("F18", ""),
+        "match_time_precise": record.get("F20", ""),
+        "raw_fields": record,
+    }
+
+
 def enum_value(value: Any, mapping: dict[Any, Any], default: Any, field_name: str) -> Any:
     if value is None or value == "":
         return default
@@ -229,3 +252,11 @@ def _optional_int(value: str | None) -> int | None:
         return int(value)
     except ValueError:
         return None
+
+
+def _side_code(value: str | None) -> str | None:
+    if value == "1":
+        return "B"
+    if value == "2":
+        return "S"
+    return None

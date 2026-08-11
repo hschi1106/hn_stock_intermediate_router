@@ -146,3 +146,452 @@ $result.records | Where-Object F1 -eq '067397'
 - `vendor\huanan-ezhifa-api-components-2024\User9999\API下單說明文件\新華南e指發API操作說明_20240911.docx`
 - `vendor\huanan-ezhifa-api-components-2024\User9999\API下單說明文件\華南交易 API 功能說明文件_20201026.pdf`
 - `vendor\huanan-ezhifa-api-components-2024\User9999\交易API元件\TradeObjTest`
+## Exact GET Route Reference
+
+This section is ASCII-only and overrides the ambiguous older text above for live GET route behavior.
+
+Live capture source:
+
+- `docs/live_get_routes_2026-08-11_122543.md`
+- Capture time: `2026-08-11T12:25:43`
+- Base URL: `http://127.0.0.1:4444`
+
+Live cookies from the capture above:
+
+- `GET /account/orders?force_query=1&wait_ms=30000` returned `cookie=7`
+- `GET /account/trades?force_query=1&wait_ms=30000` returned `cookie=8`
+- `GET /account/positions?force_query=1&wait_ms=30000` returned `cookie=9`
+
+### GET /health
+
+Request:
+
+- Method: `GET`
+- Path: `/health`
+- Query parameters: none
+
+Response status in live capture:
+
+- `200`
+
+Exact response object shape:
+
+```json
+{
+  "server": "string",
+  "com_initialized": true,
+  "initialized": true,
+  "logged_in": true,
+  "connected": true,
+  "connections": {
+    "stock": true,
+    "futures": false,
+    "overseas": false
+  },
+  "selected_stock_account": "string",
+  "selected_account": "string",
+  "trade_date": 20260811,
+  "prog_id": "string",
+  "accounts": [
+    {
+      "account_id": "string",
+      "type": 1
+    }
+  ],
+  "orders_count": 0,
+  "last_events": [
+    {
+      "event_id": 10,
+      "event": "string",
+      "response": "string",
+      "metadata": {},
+      "records": [],
+      "time": "YYYY-MM-DDTHH:MM:SS.mmm"
+    }
+  ]
+}
+```
+
+### GET /account/orders
+
+Request:
+
+- Method: `GET`
+- Path: `/account/orders`
+- Query parameter `force_query`: integer, default `0`
+- Query parameter `account_id`: string, optional
+- Query parameter `wait_ms`: integer, default `30000`, allowed range `0` to `60000`
+
+Response status in live capture:
+
+- `200`
+
+Exact response object shape:
+
+```json
+{
+  "event_id": 102,
+  "event": "trade_query",
+  "response": "string",
+  "metadata": {
+    "rc": "string",
+    "cookie": "string",
+    "count": "string",
+    "ServerTime": "YYYYMMDD-HHMMSS"
+  },
+  "records": [
+    {
+      "account_id": "string",
+      "trade_date": "YYYYMMDD",
+      "trade_type": 0,
+      "order_type": 0,
+      "side": 1,
+      "symbol": "string",
+      "price_type": 0,
+      "price": "string",
+      "qty": 1000,
+      "order_no": "string",
+      "matched_qty": 0,
+      "cancelled_qty": 0,
+      "status": "string",
+      "oid": "string",
+      "pre_order": 0,
+      "current_qty": 1000,
+      "order_status": "string",
+      "code": "string",
+      "message": "string",
+      "time_in_force": "string"
+    }
+  ],
+  "time": "YYYY-MM-DDTHH:MM:SS.mmm",
+  "cookie": "string",
+  "com_result": "<rc=1|cookie=n>",
+  "raw_records": [
+    {
+      "F0": "string",
+      "F1": "string",
+      "F2": "string",
+      "F3": "string",
+      "F4": "string",
+      "F5": "string",
+      "F6": "string",
+      "F7": "string",
+      "F8": "string",
+      "F9": "string",
+      "F10": "string",
+      "F11": "string",
+      "F12": "string",
+      "F13": "string",
+      "F14": "string",
+      "F15": "string",
+      "F16": "string",
+      "F17": "string",
+      "F18": "string",
+      "F19": "string",
+      "F20": "string",
+      "F21": "string",
+      "F22": "string",
+      "F23": "string",
+      "F24": "string",
+      "F25": "string",
+      "F26": "string",
+      "F27": "string",
+      "F28": "string",
+      "F29": "string",
+      "F30": "string",
+      "F31": "string",
+      "F32": "string",
+      "F33": "string"
+    }
+  ],
+  "account_id": "string"
+}
+```
+
+### GET /account/trades
+
+Request:
+
+- Method: `GET`
+- Path: `/account/trades`
+- Query parameter `force_query`: integer, default `0`
+- Query parameter `account_id`: string, optional
+- Query parameter `wait_ms`: integer, default `30000`, allowed range `0` to `60000`
+
+Response status in live capture:
+
+- `200`
+
+Exact response object shape:
+
+```json
+{
+  "event_id": 102,
+  "event": "trade_query",
+  "response": "string",
+  "metadata": {
+    "rc": "string",
+    "cookie": "string",
+    "count": "string",
+    "ServerTime": "YYYYMMDD-HHMMSS"
+  },
+  "records": [
+    {
+      "F0": "string",
+      "F1": "string",
+      "F2": "string",
+      "F3": "string",
+      "F4": "string",
+      "F5": "string",
+      "F6": "string",
+      "F7": "string",
+      "F8": "string",
+      "F9": "string",
+      "F10": "string",
+      "F11": "string",
+      "F12": "string",
+      "F13": "string",
+      "F14": "string",
+      "F15": "string",
+      "F16": "string",
+      "F17": "string",
+      "F18": "string",
+      "F19": "string",
+      "F20": "string"
+    }
+  ],
+  "time": "YYYY-MM-DDTHH:MM:SS.mmm",
+  "cookie": "string",
+  "com_result": "<rc=1|cookie=n>",
+  "account_id": "string"
+}
+```
+
+### GET /account/positions
+
+Request:
+
+- Method: `GET`
+- Path: `/account/positions`
+- Query parameter `force_query`: integer, default `0`
+- Query parameter `account_id`: string, optional
+- Query parameter `wait_ms`: integer, default `30000`, allowed range `0` to `60000`
+
+Response status in live capture:
+
+- `200`
+
+Exact response object shape:
+
+```json
+{
+  "event_id": 102,
+  "event": "trade_query",
+  "response": "string",
+  "metadata": {
+    "rc": "string",
+    "cookie": "string",
+    "count": "string",
+    "ServerTime": "YYYYMMDD-HHMMSS"
+  },
+  "records": [
+    {
+      "trade_type": null,
+      "symbol": "string",
+      "depository_previous": 0,
+      "depository_current": 0,
+      "depository_buy_ordered": 0,
+      "depository_buy_filled": 0,
+      "depository_sell_ordered": 0,
+      "depository_sell_filled": 0,
+      "margin_previous": 0,
+      "margin_current": 0,
+      "short_previous": 0,
+      "short_current": 0,
+      "odd_lot_previous": 0,
+      "odd_lot_current": 0
+    }
+  ],
+  "time": "YYYY-MM-DDTHH:MM:SS.mmm",
+  "cookie": "string",
+  "com_result": "<rc=1|cookie=n>",
+  "raw_records": [
+    {
+      "F0": "string",
+      "F1": "string",
+      "F2": "string",
+      "F3": "string",
+      "F4": "string",
+      "F5": "string",
+      "F6": "string",
+      "F7": "string",
+      "F8": "string",
+      "F9": "string",
+      "F10": "string",
+      "F11": "string",
+      "F12": "string",
+      "F13": "string",
+      "F14": "string",
+      "F15": "string",
+      "F16": "string",
+      "F17": "string",
+      "F18": "string",
+      "F19": "string",
+      "F20": "string",
+      "F21": "string",
+      "F22": "string",
+      "F23": "string",
+      "F24": "string",
+      "F25": "string",
+      "F26": "string",
+      "F27": "string",
+      "F28": "string",
+      "F29": "string",
+      "F30": "string",
+      "F31": "string",
+      "F32": "string",
+      "F33": "string",
+      "F34": "string",
+      "F35": "string",
+      "F36": "string",
+      "F37": "string",
+      "F38": "string",
+      "F39": "string",
+      "F40": "string"
+    }
+  ],
+  "account_id": "string"
+}
+```
+
+### GET /responses/{cookie}
+
+Request:
+
+- Method: `GET`
+- Path: `/responses/{cookie}`
+- Path parameter `cookie`: string returned by an earlier broker request
+- Query parameter `wait_ms`: integer, default `0`, allowed range `0` to `60000`
+
+Response status in live capture:
+
+- `/responses/7?wait_ms=0` returned `200`
+- `/responses/8?wait_ms=0` returned `200`
+- `/responses/9?wait_ms=0` returned `200`
+
+Exact response object shape:
+
+```json
+{
+  "event_id": 102,
+  "event": "trade_query",
+  "response": "string",
+  "metadata": {
+    "rc": "string",
+    "cookie": "string",
+    "count": "string",
+    "ServerTime": "YYYYMMDD-HHMMSS"
+  },
+  "records": [
+    {
+      "F0": "string"
+    }
+  ],
+  "time": "YYYY-MM-DDTHH:MM:SS.mmm"
+}
+```
+
+Important: `/responses/{cookie}` returns the raw cached broker callback event. It does not add `com_result`, `account_id`, or normalized `records`.
+
+For the exact live bodies for `/health`, `/account/orders`, `/account/trades`, `/account/positions`, `/responses/7`, `/responses/8`, and `/responses/9`, read:
+
+- `docs/live_get_routes_2026-08-11_122543.md`
+
+## Current Query Route Output
+
+This section supersedes the older wrapped query examples above.
+
+Current behavior in code:
+
+- `GET /account/orders` returns only a JSON array of translated order records.
+- `GET /account/trades` returns only a JSON array of translated trade records.
+- `GET /account/positions` returns only a JSON array of translated position records.
+- `GET /responses/{cookie}` is legacy and is not part of the normal query flow anymore.
+
+Current `GET /account/orders` response shape:
+
+```json
+[
+  {
+    "account_id": "string",
+    "trade_date": "YYYYMMDD",
+    "trade_type": 0,
+    "order_type": 0,
+    "side": "B",
+    "symbol": "string",
+    "price_type": 0,
+    "price": "string",
+    "qty": 1000,
+    "order_no": "string",
+    "matched_qty": 0,
+    "cancelled_qty": 0,
+    "status": "string",
+    "oid": "string",
+    "pre_order": 0,
+    "current_qty": 1000,
+    "order_status": "string",
+    "code": "string",
+    "message": "string",
+    "time_in_force": "string"
+  }
+]
+```
+
+Current `GET /account/trades` response shape:
+
+```json
+[
+  {
+    "account_id": "string",
+    "trade_date": "YYYYMMDD",
+    "trade_type": 0,
+    "symbol": "string",
+    "side": "B",
+    "price_type": 0,
+    "price": "string",
+    "matched_qty": 1000,
+    "matched_amount": 0,
+    "order_no": "string",
+    "match_date": "YYYYMMDD",
+    "match_time": "HHMMSS",
+    "oid": "string",
+    "exchange_match_seq": "string",
+    "data_source": "string",
+    "market_code": "string",
+    "match_time_precise": "HHMMSS.mmm"
+  }
+]
+```
+
+Current `GET /account/positions` response shape:
+
+```json
+[
+  {
+    "trade_type": null,
+    "symbol": "string",
+    "depository_previous": 0,
+    "depository_current": 0,
+    "depository_buy_ordered": 0,
+    "depository_buy_filled": 0,
+    "depository_sell_ordered": 0,
+    "depository_sell_filled": 0,
+    "margin_previous": 0,
+    "margin_current": 0,
+    "short_previous": 0,
+    "short_current": 0,
+    "odd_lot_previous": 0,
+    "odd_lot_current": 0
+  }
+]
+```

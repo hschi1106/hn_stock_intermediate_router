@@ -126,7 +126,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             raise HuananError("JSON body must be an object", 400)
         return data
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _send_json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")

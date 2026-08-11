@@ -89,13 +89,9 @@ class RouterTests(unittest.TestCase):
 
         result = router.query_positions(force_query=1, wait_ms=0)
 
-        self.assertEqual(result["cookie"], "13")
-        self.assertEqual(result["event_id"], 102)
-        self.assertEqual(result["records"][0]["symbol"], "067397")
-        self.assertEqual(result["records"][0]["depository_previous"], 268000)
-        self.assertEqual(result["raw_records"][0]["F1"], "067397")
-        self.assertEqual(result["account_id"], "account")
-        self.assertEqual(result["com_result"], "<rc=1|cookie=13>")
+        self.assertIsInstance(result, list)
+        self.assertEqual(result[0]["symbol"], "067397")
+        self.assertEqual(result[0]["depository_previous"], 268000)
 
     def test_query_orders_timeout_raises_gateway_timeout(self) -> None:
         router, _ = self.make_router()
@@ -154,10 +150,54 @@ class RouterTests(unittest.TestCase):
 
         result = router.query_orders(force_query=1, wait_ms=0)
 
-        self.assertEqual(result["records"][0]["symbol"], "067397")
-        self.assertEqual(result["records"][0]["order_no"], "A12345")
-        self.assertEqual(result["records"][0]["oid"], "OID123")
-        self.assertEqual(result["raw_records"][0]["F5"], "067397")
+        self.assertIsInstance(result, list)
+        self.assertEqual(result[0]["side"], "B")
+        self.assertEqual(result[0]["symbol"], "067397")
+        self.assertEqual(result[0]["order_no"], "A12345")
+        self.assertEqual(result[0]["oid"], "OID123")
+
+    def test_query_trades_returns_normalized_records(self) -> None:
+        router, _ = self.make_router()
+        router.responses_by_cookie["12"] = {
+            "event_id": 102,
+            "event": "trade_query",
+            "metadata": {"rc": "1", "cookie": "12"},
+            "records": [
+                {
+                    "F0": "HNS_9309-0158162_1",
+                    "F1": "20260811",
+                    "F2": "0",
+                    "F3": "00403A",
+                    "F4": "1",
+                    "F5": "0",
+                    "F6": "9.93",
+                    "F7": "1000",
+                    "F8": "9930",
+                    "F9": "N1643",
+                    "F10": "20260811",
+                    "F11": "121958",
+                    "F14": "07312011000022851",
+                    "F15": "3564187",
+                    "F17": "RAPP",
+                    "F18": "P",
+                    "F19": "0",
+                    "F20": "121958.696",
+                }
+            ],
+        }
+
+        result = router.query_trades(force_query=1, wait_ms=0)
+
+        self.assertIsInstance(result, list)
+        self.assertEqual(result[0]["account_id"], "HNS_9309-0158162_1")
+        self.assertEqual(result[0]["side"], "B")
+        self.assertEqual(result[0]["symbol"], "00403A")
+        self.assertEqual(result[0]["price"], "9.93")
+        self.assertEqual(result[0]["matched_qty"], 1000)
+        self.assertEqual(result[0]["matched_amount"], 9930)
+        self.assertEqual(result[0]["oid"], "07312011000022851")
+        self.assertEqual(result[0]["exchange_match_seq"], "3564187")
+        self.assertEqual(result[0]["data_source"], "RAPP")
 
     def test_force_terminate_uses_bridge_force_terminate(self) -> None:
         router, app = self.make_router()
