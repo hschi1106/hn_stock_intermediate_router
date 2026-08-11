@@ -185,6 +185,29 @@ def normalize_order_query_record(record: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def normalize_order_report_record(record: dict[str, str]) -> dict[str, Any]:
+    """Normalize event 100 active order reports using the vendor appendix."""
+    return {
+        "account_id": record.get("F0", ""),
+        "OP": record.get("F2", ""),
+        "OrderNo": record.get("F5", ""),
+        "TT": _optional_int(record.get("F6")),
+        "OT": _optional_int(record.get("F7")),
+        "StockID": record.get("F8", ""),
+        "Price": record.get("F9", ""),
+        "PT": _optional_int(record.get("F10")),
+        "BS": _side_int(record.get("F11")),
+        "Qty": _optional_int(record.get("F12")),
+        "QMatch": _optional_int(record.get("F13")),
+        "TradeDate": record.get("F14", ""),
+        "ReportTime": record.get("F15", ""),
+        "OID": record.get("F19", ""),
+        "Cond": record.get("F28", ""),
+        "ReportTimePrecise": record.get("F29", ""),
+        "raw_fields": record,
+    }
+
+
 def normalize_position_record(record: dict[str, str]) -> dict[str, Any]:
     return {
         "trade_type": _optional_int(record.get("F0")),
@@ -260,3 +283,11 @@ def _side_code(value: str | None) -> str | None:
     if value == "2":
         return "S"
     return None
+
+
+def _side_int(value: str | None) -> int | None:
+    if value == "B":
+        return 1
+    if value == "S":
+        return 2
+    return _optional_int(value)

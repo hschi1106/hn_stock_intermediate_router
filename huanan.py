@@ -20,6 +20,7 @@ from huanan_protocol import (
     broker_quantity_unit,
     enum_value,
     normalize_order_action_record,
+    normalize_order_report_record,
     normalize_order_query_record,
     normalize_position_record,
     normalize_trade_match_record,
@@ -89,6 +90,7 @@ class HuananRouter:
     last_events: list[dict[str, Any]] = field(default_factory=list, init=False)
     responses_by_cookie: dict[str, dict[str, Any]] = field(default_factory=dict, init=False)
     _pending_requests: dict[str, dict[str, str]] = field(default_factory=dict, init=False)
+    _pending_order_actions: list[dict[str, str]] = field(default_factory=list, init=False)
     _order_seq: int = field(default=0, init=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False)
     prog_id: str = field(default="", init=False)
@@ -371,6 +373,8 @@ class HuananRouter:
             else:
                 cookie = metadata.get("cookie", "")
                 pending = self._pending_requests.pop(cookie, {}) if cookie else {}
+                if not pending and event_id in {100, 101}:
+                    pending = self._pop_pending_order_action()
                 if cookie:
                     self.responses_by_cookie[cookie] = event
                     if len(self.responses_by_cookie) > 500:
@@ -406,6 +410,9 @@ class HuananRouter:
     ) -> None:
         operation = pending.get("operation", "")
         order_id = pending.get("order_id", "")
+        if event_id == 100 and order_id and order_id in self.orders and records:
+            self._apply_order_report(records[0], operation, order_id)
+            return
         if event_id == 101 and order_id and order_id in self.orders and records:
             normalized = normalize_order_action_record(records[0])
             order = self.orders[order_id]
@@ -419,6 +426,21 @@ class HuananRouter:
             return
         if event_id == 102 and operation == "query_orders":
             self._merge_order_query_records(records)
+
+    def _apply_order_report(self, record: dict[str, str], operation: str, order_id: str) -> None:
+        normalized = normalize_order_report_record(record)
+        order = self.orders[order_id]
+        order.update(normalized)
+        op = _as_str(normalized.get("OP"))
+        order["status"] = {
+            "11": "accepted",
+            "12": "rejected",
+            "21": "modified",
+            "22": "modify_rejected",
+            "31": "cancelled",
+            "32": "cancel_rejected",
+            "40": "filled",
+        }.get(op, order.get("status", "submitted"))
 
     def _merge_order_query_records(self, records: list[dict[str, str]]) -> None:
         for record in records:
@@ -449,6 +471,20 @@ class HuananRouter:
                 self._pending_requests[cookie] = {"operation": operation, "order_id": order_id}
         return cookie
 
+    def _enqueue_pending_order_action(self, operation: str, order_id: str) -> None:
+        with self._lock:
+            self._pending_order_actions.append({"operation": operation, "order_id": order_id})
+
+    def _pop_pending_order_action(self) -> dict[str, str]:
+        with self._lock:
+            if not self._pending_order_actions:
+                return {}
+            return self._pending_order_actions.pop(0)
+
+    def _discard_pending_order_action(self, order_id: str) -> None:
+        with self._lock:
+            self._pending_order_actions = [item for item in self._pending_order_actions if item.get("order_id") != order_id]
+
     def wait_for_response(self, cookie: str, timeout: float = 30.0) -> dict[str, Any] | None:
         if not cookie:
             return None
@@ -466,14 +502,18 @@ class HuananRouter:
             _time.sleep(0.01)
         return None
 
+    @staticmethod
+    def _validate_wait_ms(wait_ms: int) -> None:
+        if wait_ms < 0 or wait_ms > 60000:
+            raise HuananError("wait_ms must be between 0 and 60000", 400)
+
     def _await_query_response(
         self,
         result: Any,
         operation: str,
         wait_ms: int,
     ) -> list[dict[str, Any]]:
-        if wait_ms < 0 or wait_ms > 60000:
-            raise HuananError("wait_ms must be between 0 and 60000", 400)
+        self._validate_wait_ms(wait_ms)
 
         result_text = _as_str(result)
         cookie = self._register_request(result_text, operation)
@@ -485,6 +525,137 @@ class HuananRouter:
             raise HuananError(f"{operation} timed out waiting for broker callback", 504)
 
         return self._format_query_records(operation, event.get("records", []))
+
+    def _await_order_response(
+        self,
+        result: Any,
+        operation: str,
+        order_id: str,
+        wait_ms: int,
+    ) -> dict[str, Any]:
+        self._validate_wait_ms(wait_ms)
+
+        result_text = _as_str(result)
+        cookie = self._register_request(result_text, operation, order_id)
+        if cookie:
+            event = self.wait_for_response(cookie, wait_ms / 1000)
+            if event is None:
+                raise HuananError(f"{operation} timed out waiting for broker callback", 504)
+            self._apply_response(
+                int(event.get("event_id", 0)),
+                event.get("records", []),
+                {"operation": operation, "order_id": order_id},
+            )
+        else:
+            with self._lock:
+                current_order = dict(self.orders.get(order_id, {}))
+            if not current_order:
+                raise HuananError(f"{operation} local order state was not found")
+            previous_status = _as_str(current_order.get("status"))
+            self._enqueue_pending_order_action(operation, order_id)
+            if not self._wait_for_order_status_change(order_id, previous_status, wait_ms / 1000):
+                self._discard_pending_order_action(order_id)
+                raise HuananError(f"{operation} timed out waiting for broker callback", 504)
+
+        with self._lock:
+            order = dict(self.orders.get(order_id, {}))
+        if not order:
+            raise HuananError(f"{operation} completed but local order state was not found")
+        return self._format_local_order_response(order, cookie)
+
+    def _wait_for_order_status_change(self, order_id: str, previous_status: str, timeout: float) -> bool:
+        deadline = _time.monotonic() + timeout
+        while _time.monotonic() < deadline:
+            self.pump_messages()
+            with self._lock:
+                order = dict(self.orders.get(order_id, {}))
+            if order and _as_str(order.get("status")) != previous_status:
+                return True
+            _time.sleep(0.01)
+        return False
+
+    def _wait_for_order_identifiers(self, order_id: str, timeout: float) -> dict[str, Any]:
+        deadline = _time.monotonic() + timeout
+        while _time.monotonic() < deadline:
+            self.pump_messages()
+            with self._lock:
+                order = dict(self.orders.get(order_id, {}))
+            if order:
+                oid = _as_str(order.get("OID") or order.get("oid"))
+                order_no = _as_str(order.get("OrderNo") or order.get("order_no"))
+                if oid or order_no:
+                    return order
+            _time.sleep(0.01)
+        with self._lock:
+            return dict(self.orders.get(order_id, {}))
+
+    def _refresh_orders_from_broker(self, account_id: str, wait_ms: int) -> list[dict[str, Any]]:
+        return self.query_orders(force_query=1, account_id=account_id, wait_ms=wait_ms)
+
+    @staticmethod
+    def _orders_match_candidate(order: dict[str, Any], candidate: dict[str, Any]) -> bool:
+        if candidate.get("oid") and candidate.get("oid") == order.get("OID"):
+            return True
+        if candidate.get("order_no") and candidate.get("order_no") == order.get("OrderNo"):
+            return True
+        if (
+            candidate.get("account_id") == order.get("account_id")
+            and candidate.get("symbol") == order.get("symbol")
+            and _as_str(candidate.get("price")) == _as_str(order.get("price"))
+            and candidate.get("side") == HuananRouter._format_side(order.get("BS"))
+        ):
+            return True
+        return False
+
+    def _merge_broker_order_into_local(self, order_id: str, broker_order: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            local = self.orders.get(order_id, {})
+            local.update(
+                {
+                    "account_id": broker_order.get("account_id"),
+                    "TradeDate": broker_order.get("trade_date"),
+                    "TT": broker_order.get("trade_type"),
+                    "OT": broker_order.get("order_type"),
+                    "BS": {"B": 1, "S": 2}.get(_as_str(broker_order.get("side")), local.get("BS")),
+                    "symbol": broker_order.get("symbol"),
+                    "PT": broker_order.get("price_type"),
+                    "price": broker_order.get("price"),
+                    "qty": broker_order.get("qty"),
+                    "OrderNo": broker_order.get("order_no"),
+                    "QMatch": broker_order.get("matched_qty"),
+                    "QCancel": broker_order.get("cancelled_qty"),
+                    "status": broker_order.get("status"),
+                    "OID": broker_order.get("oid"),
+                    "PreOrder": broker_order.get("pre_order"),
+                    "QCurrent": broker_order.get("current_qty"),
+                    "OrderStatus": broker_order.get("order_status"),
+                    "Code": broker_order.get("code"),
+                    "CodeMsg": broker_order.get("message"),
+                    "Cond": broker_order.get("time_in_force"),
+                }
+            )
+            return dict(local)
+
+    def _resolve_order_from_broker(
+        self,
+        account_id: str,
+        wait_ms: int,
+        order_no: str = "",
+        oid: str = "",
+        candidate: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        broker_orders = self._refresh_orders_from_broker(account_id, wait_ms)
+        if order_no or oid:
+            for broker_order in broker_orders:
+                if order_no and broker_order.get("order_no") == order_no:
+                    return broker_order
+                if oid and broker_order.get("oid") == oid:
+                    return broker_order
+        if candidate:
+            for broker_order in broker_orders:
+                if self._orders_match_candidate(candidate, broker_order):
+                    return broker_order
+        raise HuananError("could not resolve broker order from query results", 504)
 
     @staticmethod
     def _format_query_records(operation: str, records: list[dict[str, str]]) -> list[dict[str, Any]]:
@@ -529,6 +700,40 @@ class HuananRouter:
         }
 
     @staticmethod
+    def _format_local_order_response(order: dict[str, Any], cookie: str) -> dict[str, Any]:
+        qty = order.get("qty") or 0
+        matched_qty = order.get("matched_qty") or 0
+        current_qty = order.get("current_qty")
+        if current_qty is None:
+            current_qty = qty
+        cancelled_qty = max(qty - matched_qty - current_qty, 0)
+        return {
+            "account_id": order.get("account_id"),
+            "trade_date": order.get("TradeDate"),
+            "trade_type": order.get("TT"),
+            "order_type": order.get("OT"),
+            "side": HuananRouter._format_side(order.get("BS")),
+            "symbol": order.get("symbol"),
+            "price_type": order.get("PT"),
+            "price": order.get("price"),
+            "qty": qty,
+            "order_no": order.get("OrderNo"),
+            "matched_qty": matched_qty,
+            "cancelled_qty": cancelled_qty,
+            "status": order.get("status"),
+            "oid": order.get("OID"),
+            "pre_order": order.get("PreOrder", 0),
+            "current_qty": current_qty,
+            "order_status": order.get("OrderStatus"),
+            "code": order.get("Code"),
+            "message": order.get("CodeMsg"),
+            "time_in_force": order.get("Cond"),
+            "quantity_unit": order.get("quantity_unit"),
+            "cookie": cookie,
+            "com_result": order.get("com_result"),
+        }
+
+    @staticmethod
     def _format_side(value: Any) -> str | None:
         if value == 1:
             return "B"
@@ -570,6 +775,7 @@ class HuananRouter:
         return self.selected_stock_account if stock else self.selected_account
 
     def create_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        wait_ms = _as_int(payload.get("wait_ms", 30000), "wait_ms")
         account_id = self._account(payload, stock=True)
         symbol = _as_str(payload.get("symbol") or payload.get("stock_id"))
         if not symbol:
@@ -653,9 +859,11 @@ class HuananRouter:
 
         with self._lock:
             self.orders[order_id] = order
-        cookie = self._register_request(result, "create_order", order_id)
-
-        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result), "order": order}
+        response = self._await_order_response(result, "create_order", order_id, wait_ms)
+        if not response.get("order_no") and not response.get("oid"):
+            broker_order = self._resolve_order_from_broker(account_id, wait_ms, candidate=order)
+            response = self._format_local_order_response(self._merge_broker_order_into_local(order_id, broker_order), response.get("cookie", ""))
+        return response
 
     def _order_from_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         order_id = _as_str(payload.get("order_id"))
@@ -667,18 +875,46 @@ class HuananRouter:
             merged.update(payload)
             return merged
 
+        order_no = _as_str(payload.get("order_no"))
+        oid = _as_str(payload.get("oid"))
+        if order_no or oid:
+            with self._lock:
+                for order in self.orders.values():
+                    if order_no and _as_str(order.get("OrderNo")) == order_no:
+                        merged = dict(order)
+                        merged.update(payload)
+                        return merged
+                    if oid and _as_str(order.get("OID")) == oid:
+                        merged = dict(order)
+                        merged.update(payload)
+                        return merged
+
         required = ("OID", "OrderNo", "symbol", "qty")
         missing = [name for name in required if not payload.get(name)]
         if missing:
-            raise HuananError(f"order_id is required unless broker fields are supplied: {', '.join(missing)}", 400)
+            raise HuananError(f"order_no/oid is required unless broker fields are supplied: {', '.join(missing)}", 400)
         return dict(payload)
 
     def cancel_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        wait_ms = _as_int(payload.get("wait_ms", 30000), "wait_ms")
         order = self._order_from_payload(payload)
         account_id = self._account(order, stock=True)
         order_id = _as_str(order.get("order_id"))
         oid = _as_str(order.get("OID") or order.get("oid"))
         order_no = _as_str(order.get("OrderNo") or order.get("order_no"))
+        if (order_no or oid) and not order_id:
+            broker_order = self._resolve_order_from_broker(account_id, wait_ms, order_no=order_no, oid=oid)
+            order = dict(broker_order)
+            order.update(payload)
+            oid = _as_str(order.get("oid") or order.get("OID"))
+            order_no = _as_str(order.get("order_no") or order.get("OrderNo"))
+        if order_id and not oid and not order_no:
+            refreshed_order = self._wait_for_order_identifiers(order_id, wait_ms / 1000)
+            if refreshed_order:
+                order = dict(refreshed_order)
+                order.update(payload)
+                oid = _as_str(order.get("OID") or order.get("oid"))
+                order_no = _as_str(order.get("OrderNo") or order.get("order_no"))
         symbol = _as_str(order.get("symbol") or order.get("StockID") or order.get("stock_id"))
         if not oid and not order_no:
             raise HuananError("order has no OID/OrderNo yet; wait for order callback or query orders first", 409)
@@ -716,11 +952,35 @@ class HuananRouter:
         if order_id in self.orders:
             self.orders[order_id]["status"] = "cancel_requested"
             self.orders[order_id]["com_result"] = _as_str(result)
-        cookie = self._register_request(result, "cancel_order", order_id)
-
-        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result)}
+            return self._await_order_response(result, "cancel_order", order_id, wait_ms)
+        if not order_id:
+            temp_order_id = self._new_order_id()
+            temp_order = {
+                "order_id": temp_order_id,
+                "account_id": account_id,
+                "OID": oid,
+                "OrderNo": order_no,
+                "TradeDate": trade_date,
+                "TT": tt,
+                "OT": ot,
+                "BS": bs,
+                "symbol": symbol,
+                "qty": _first_present(order, ("qty", "Qty"), 0),
+                "price": price,
+                "PT": _first_present(order, ("price_type", "PT"), 0),
+                "Cond": _first_present(order, ("time_in_force", "Cond"), "0"),
+                "current_qty": qcurrent,
+                "matched_qty": qmatch,
+                "status": "cancel_requested",
+                "com_result": _as_str(result),
+            }
+            with self._lock:
+                self.orders[temp_order_id] = temp_order
+            return self._await_order_response(result, "cancel_order", temp_order_id, wait_ms)
+        raise HuananError("cancel_order could not prepare local order state")
 
     def modify_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        wait_ms = _as_int(payload.get("wait_ms", 30000), "wait_ms")
         if not any(name in payload for name in ("new_qty", "price", "price_type", "PT", "time_in_force", "Cond")):
             raise HuananError("modify requires new_qty, price, price_type, or time_in_force", 400)
         order = self._order_from_payload(payload)
@@ -728,6 +988,13 @@ class HuananRouter:
         order_id = _as_str(order.get("order_id"))
         oid = _as_str(order.get("OID") or order.get("oid"))
         order_no = _as_str(order.get("OrderNo") or order.get("order_no"))
+        if order_id and not oid and not order_no:
+            refreshed_order = self._wait_for_order_identifiers(order_id, wait_ms / 1000)
+            if refreshed_order:
+                order = dict(refreshed_order)
+                order.update(payload)
+                oid = _as_str(order.get("OID") or order.get("oid"))
+                order_no = _as_str(order.get("OrderNo") or order.get("order_no"))
         symbol = _as_str(order.get("symbol") or order.get("StockID") or order.get("stock_id"))
         if not oid and not order_no:
             raise HuananError("order has no OID/OrderNo yet; wait for order callback or query orders first", 409)
@@ -780,9 +1047,7 @@ class HuananRouter:
             if "new_qty" in payload:
                 self.orders[order_id]["qty"] = qty
                 self.orders[order_id]["current_qty"] = qty
-        cookie = self._register_request(result, "modify_order", order_id)
-
-        return {"order_id": order_id, "cookie": cookie, "com_result": _as_str(result)}
+        return self._await_order_response(result, "modify_order", order_id, wait_ms)
 
     @staticmethod
     def _input_cond(value: str) -> str:

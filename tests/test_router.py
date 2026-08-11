@@ -6,11 +6,21 @@ from huanan import HuananError, HuananRouter
 class FakeTradeApp:
     def __init__(self) -> None:
         self.new_order_args = None
+        self.cancel_order_args = None
+        self.modify_order_args = None
         self.force_terminated = False
 
     def Stock_NewOrder(self, *args):
         self.new_order_args = args
         return "<rc=1|cookie=7>"
+
+    def Stock_CancelOrder(self, *args):
+        self.cancel_order_args = args
+        return "<rc=1|cookie=15>"
+
+    def Stock_ModifyOrder(self, *args):
+        self.modify_order_args = args
+        return "<rc=1|cookie=16>"
 
     def Stock_QueryOrder(self, *args):
         return "<rc=1|cookie=11>"
@@ -36,6 +46,26 @@ class RouterTests(unittest.TestCase):
         router.trade_app = app
         return router, app
 
+    @staticmethod
+    def create_order_callback() -> dict[str, object]:
+        return {
+            "event_id": 101,
+            "event": "order_response",
+            "metadata": {"rc": "1", "cookie": "7"},
+            "records": [
+                {
+                    "F0": "0",
+                    "F1": "20260811",
+                    "F2": "A12345",
+                    "F3": "OID123",
+                    "F4": "N",
+                    "F5": "1",
+                    "F6": "0",
+                    "F7": "ok",
+                }
+            ],
+        }
+
     def test_create_order_requires_action(self) -> None:
         router, _ = self.make_router()
         with self.assertRaisesRegex(HuananError, "action is required"):
@@ -51,16 +81,23 @@ class RouterTests(unittest.TestCase):
 
     def test_regular_quantity_is_lots_and_market_code_is_four(self) -> None:
         router, app = self.make_router()
+        router.responses_by_cookie["7"] = self.create_order_callback()
         result = router.create_order(
             {"action": "BUY", "symbol": "067397", "qty": 1, "price_type": "MKT"}
         )
-        self.assertEqual(result["order"]["quantity_unit"], "lots")
+        self.assertEqual(result["quantity_unit"], "lots")
+        self.assertEqual(result["side"], "B")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["symbol"], "067397")
+        self.assertEqual(result["order_no"], "A12345")
+        self.assertEqual(result["oid"], "OID123")
         self.assertEqual(app.new_order_args[7], 4)
         self.assertEqual(app.new_order_args[8], "0")
         self.assertEqual(result["cookie"], "7")
 
     def test_intraday_odd_lot_quantity_is_shares(self) -> None:
         router, _ = self.make_router()
+        router.responses_by_cookie["7"] = self.create_order_callback()
         result = router.create_order(
             {
                 "action": "BUY",
@@ -71,7 +108,7 @@ class RouterTests(unittest.TestCase):
                 "trade_type": "INTRADAY_ODD_LOT",
             }
         )
-        self.assertEqual(result["order"]["quantity_unit"], "shares")
+        self.assertEqual(result["quantity_unit"], "shares")
 
     def test_wait_zero_returns_cached_response(self) -> None:
         router, _ = self.make_router()
@@ -199,6 +236,61 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(result[0]["oid"], "07312011000022851")
         self.assertEqual(result[0]["exchange_match_seq"], "3564187")
         self.assertEqual(result[0]["data_source"], "RAPP")
+
+    def test_cancel_order_waits_for_identifiers_before_calling_broker(self) -> None:
+        router, app = self.make_router()
+        order_id = "hn_20260811_0001"
+        router.orders[order_id] = {
+            "order_id": order_id,
+            "account_id": "account",
+            "OID": "",
+            "OrderNo": "",
+            "TradeDate": 20260811,
+            "TT": 0,
+            "OT": 0,
+            "BS": 1,
+            "symbol": "00403A",
+            "qty": 1,
+            "quantity_unit": "lots",
+            "price": "9.12",
+            "PT": 0,
+            "PayType": 0,
+            "Cond": "0",
+            "current_qty": 1,
+            "matched_qty": 0,
+            "status": "accepted",
+            "com_result": "<rc=1>",
+        }
+        router.responses_by_cookie["15"] = {
+            "event_id": 101,
+            "event": "order_response",
+            "metadata": {"rc": "1", "cookie": "15"},
+            "records": [
+                {
+                    "F0": "0",
+                    "F1": "20260811",
+                    "F2": "A12345",
+                    "F3": "OID123",
+                    "F4": "N",
+                    "F5": "1",
+                    "F6": "0",
+                    "F7": "ok",
+                }
+            ],
+        }
+
+        def fake_wait_for_order_identifiers(target_order_id: str, timeout: float):
+            router.orders[target_order_id]["OID"] = "OID123"
+            router.orders[target_order_id]["OrderNo"] = "A12345"
+            return dict(router.orders[target_order_id])
+
+        router._wait_for_order_identifiers = fake_wait_for_order_identifiers  # type: ignore[method-assign]
+
+        result = router.cancel_order({"order_id": order_id, "cancel_qty": 0, "wait_ms": 0})
+
+        self.assertEqual(app.cancel_order_args[4], "OID123")
+        self.assertEqual(app.cancel_order_args[5], "A12345")
+        self.assertEqual(result["status"], "cancelled")
 
     def test_force_terminate_uses_bridge_force_terminate(self) -> None:
         router, app = self.make_router()
