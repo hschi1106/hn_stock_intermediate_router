@@ -518,7 +518,7 @@ class HuananRouter:
             "order_no": normalized.get("OrderNo"),
             "matched_qty": normalized.get("QMatch"),
             "cancelled_qty": normalized.get("QCancel"),
-            "status": normalized.get("Status"),
+            "status": HuananRouter._derive_order_status(normalized),
             "oid": normalized.get("OID"),
             "pre_order": normalized.get("PreOrder"),
             "current_qty": normalized.get("QCurrent"),
@@ -535,6 +535,28 @@ class HuananRouter:
         if value == 2:
             return "S"
         return None
+
+    @staticmethod
+    def _derive_order_status(normalized: dict[str, Any]) -> str:
+        qty = normalized.get("Qty") or 0
+        matched_qty = normalized.get("QMatch") or 0
+        cancelled_qty = normalized.get("QCancel") or 0
+
+        if matched_qty > 0 and cancelled_qty > 0:
+            return "partially_cancelled"
+        if matched_qty >= qty and qty > 0:
+            return "filled"
+        if matched_qty > 0:
+            return "partially_filled"
+        if cancelled_qty >= qty and qty > 0:
+            return "cancelled"
+        if cancelled_qty > 0:
+            return "partially_cancelled"
+        if normalized.get("OrderNo") or normalized.get("OID"):
+            return "working"
+        if normalized.get("PreOrder"):
+            return "pending"
+        return "unknown"
 
     def _new_order_id(self) -> str:
         self._order_seq += 1

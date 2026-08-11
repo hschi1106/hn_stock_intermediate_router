@@ -155,6 +155,7 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(result[0]["symbol"], "067397")
         self.assertEqual(result[0]["order_no"], "A12345")
         self.assertEqual(result[0]["oid"], "OID123")
+        self.assertEqual(result[0]["status"], "working")
 
     def test_query_trades_returns_normalized_records(self) -> None:
         router, _ = self.make_router()
